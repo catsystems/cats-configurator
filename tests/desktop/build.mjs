@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const cli = join(root, "node_modules", "@tauri-apps", "cli", "tauri.js");
+const cli = join(root, "scripts", "tauri.mjs");
 if (process.argv.length > 2) {
   throw new Error("This command takes no arguments.");
 }

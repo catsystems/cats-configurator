@@ -7,9 +7,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "tauri dev",
+    "start": "node scripts/tauri.mjs dev",
     "dev": "vite --port 1420",
-    "build": "tauri build",
+    "build": "node scripts/tauri.mjs build",
     "build:frontend": "vite build",
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix",
