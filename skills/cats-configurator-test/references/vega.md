@@ -14,22 +14,36 @@ Use the [desktop test build](desktop.md#native-webdriverio-suite) with the ident
 npm run test:desktop -- vega --port PORT --log EXISTING_LOG.cfl
 ```
 
-This limits auto-connection to the selected serial path, opens configuration, events, profiles and preflight, and requests status in the CLI. It then tests the onboard log row and disconnects. It verifies the Flights handoff against the selected file's bytes over loopback. Append `--live-flights` to verify the published analyzer in an isolated Chrome session instead. Select a disposable log for the live check. The test grants CATS Flights loopback access in that disposable session. Use the manual browser path below to inspect a permission prompt or test the operating system's default browser. On Linux, resolve serial access through the device rule if the port is denied. [Linux device setup](../../../FIRMWARE-UPDATES.md#linux-and-macos-integration)
+This limits auto-connection to the selected Vega, opens configuration, events, profiles and preflight, and requests status in the CLI. It verifies that configuration survives a reboot. It then tests the onboard log row and disconnects. It verifies the Flights handoff against the selected file's bytes over loopback. Append `--live-flights` to verify the published analyzer in an isolated Chrome session instead. Select a disposable log for the live check. The test grants CATS Flights loopback access in that disposable session. Use the manual browser path below to inspect a permission prompt or test the operating system's default browser. On Linux, resolve serial access through the device rule if the port is denied. [Linux device setup](../../../FIRMWARE-UPDATES.md#linux-and-macos-integration)
 
 With one Vega and one Ground Station attached, append `--with-gs` to expose both devices to the picker test. Verify Vega is listed by default and the Ground Station stays out of the picker when **Show other serial ports** is enabled. Run `npm run test:desktop -- gs` with the same devices attached to verify discovery in Firmware Updates.
 
 For a requested physical Vega update, confirm the app's bench safety conditions and append `--install-version VERSION` to install the matching official release. The test checks the selected serial device, uses the Firmware Updates confirmation, and verifies the running version over serial after Vega restarts. Without that option, the test backs out of the confirmation.
 
+## Configuration persistence
+
+Every Vega desktop run includes this check. Use the designated test board.
+The test checks that Vega reports **READY**, reads its current
+recording rate (`rec_speed`), and saves a different rate reported by the board.
+It checks that Vega disconnects on reboot, reconnects to the same device, and
+reads the saved value from the board. It then restores and saves the original
+rate, reboots again, and verifies the restored value. The test attempts
+restoration after a failed write or readback and reports the original rate if it
+cannot verify restoration. A successful save alone is insufficient evidence of
+persistence.
+
+## Manual desktop checks
+
 With Configurator running again, use the real UI to verify auto-detection or manual connection, board and firmware information, and a successful disconnect/reconnect. Check these surfaces against the values reported by the test board.
 
-| Surface           | What to verify                                                                                                                                                                                                                                                                                |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Configuration     | Device status and the configuration fields populate. Unit changes render the corresponding values and edits enable Save. On a requested write test, use a reversible non-deployment field such as the recording speed if exposed, reread the saved value, and return it to its initial value. |
-| Events & Timers   | Event names, recorded actions, and timer parameters populate. Use refresh or discard to verify recovery from an unsaved edit.                                                                                                                                                                 |
-| Profiles          | Export a test fixture only when exercising profile export. Open and compare it, and check change and compatibility summaries. Apply a chosen test profile when profile writes are in scope.                                                                                                   |
-| Preflight and CLI | Run preflight and verify the check details and timeline reflect the test board's settings. A warning may be correct. Check CLI output and history with a read-only command such as `status`.                                                                                                  |
-| Flight Logs       | Verify onboard discovery and refresh with an existing disposable log. Select the intended CATS drive when asked. Open the onboard log, check graphs and exports, and test the direct handoff below. Use delete only when requested on a designated disposable log.                            |
-| Firmware Updates  | Check that the target and installed/available versions appear and that the confirmation requires the safety checkbox. If physical Vega installation is in scope, use the official asset flow and `FIRMWARE-UPDATES.md` on the target operating system.                                        |
+| Surface           | What to verify                                                                                                                                                                                                                                                     |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Configuration     | Device status and the configuration fields populate. Unit changes render the corresponding values and edits enable Save. The desktop suite verifies persistence across a board reboot.                                                                             |
+| Events & Timers   | Event names, recorded actions, and timer parameters populate. Use refresh or discard to verify recovery from an unsaved edit.                                                                                                                                      |
+| Profiles          | Export a test fixture only when exercising profile export. Open and compare it, and check change and compatibility summaries. Apply a chosen test profile when profile writes are in scope.                                                                        |
+| Preflight and CLI | Run preflight and verify the check details and timeline reflect the test board's settings. A warning may be correct. Check CLI output and history with a read-only command such as `status`.                                                                       |
+| Flight Logs       | Verify onboard discovery and refresh with an existing disposable log. Select the intended CATS drive when asked. Open the onboard log, check graphs and exports, and test the direct handoff below. Use delete only when requested on a designated disposable log. |
+| Firmware Updates  | Check that the target and installed/available versions appear and that the confirmation requires the safety checkbox. If physical Vega installation is in scope, use the official asset flow and `FIRMWARE-UPDATES.md` on the target operating system.             |
 
 ## Direct CATS Flights handoff
 

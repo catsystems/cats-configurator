@@ -266,12 +266,38 @@ fn serial_list() -> Result<Vec<SerialPortSummary>, HostError> {
         Ok("no-board" | "gs") => return Ok(Vec::new()),
         Ok("vega") if std::env::var("CATS_DESKTOP_TEST_WITH_GS").as_deref() != Ok("1") => {
             let selected = std::env::var("CATS_DESKTOP_TEST_VEGA_PORT").unwrap_or_default();
-            return SerialManager::list().map(|ports| {
-                ports
-                    .into_iter()
-                    .filter(|port| port.path == selected)
-                    .collect()
+            let ports = SerialManager::list()?;
+            // A reboot can give the same USB device a different serial path.
+            static VEGA_SERIAL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+            let is_vega = |port: &SerialPortSummary| {
+                port.vendor_id.as_deref() == Some("CAFE")
+                    && port.product_id.as_deref() == Some("4003")
+            };
+            let serial = VEGA_SERIAL.get().or_else(|| {
+                let port = ports
+                    .iter()
+                    .find(|port| port.path == selected && is_vega(port))?;
+                let serial = port
+                    .serial_number
+                    .as_ref()
+                    .filter(|value| !value.is_empty())?;
+                Some(VEGA_SERIAL.get_or_init(|| serial.clone()))
             });
+            if let Some(serial) = serial {
+                let mut matches = ports
+                    .into_iter()
+                    .filter(|port| is_vega(port) && port.serial_number.as_ref() == Some(serial));
+                let first = matches.next();
+                return Ok(if matches.next().is_none() {
+                    first.into_iter().collect()
+                } else {
+                    Vec::new()
+                });
+            }
+            return Ok(ports
+                .into_iter()
+                .filter(|port| port.path == selected)
+                .collect());
         }
         _ => {}
     }
