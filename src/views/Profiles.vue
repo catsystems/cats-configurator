@@ -39,7 +39,12 @@
         />
 
         <div class="d-flex align-center flex-wrap ga-2 mb-4">
-          <v-btn-toggle v-model="viewMode" mandatory color="primary">
+          <v-btn-toggle
+            v-model="viewMode"
+            class="profile-view-toggle"
+            mandatory
+            color="primary"
+          >
             <v-btn value="board">Connected Board</v-btn>
             <v-btn value="comparison" :disabled="!profile">
               Profile Comparison
@@ -549,8 +554,21 @@ export default {
 
 .profile-summary {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr));
   gap: 12px;
+}
+
+.profile-view-toggle {
+  max-width: 100%;
+}
+
+.profile-view-toggle :deep(.v-btn) {
+  min-width: 0;
+  padding-inline: 12px;
+}
+
+.profile-view-toggle :deep(.v-btn__content) {
+  white-space: normal;
 }
 
 .profile-value {

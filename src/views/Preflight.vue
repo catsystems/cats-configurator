@@ -56,7 +56,7 @@
           <v-card height="100%">
             <v-card-title>Preflight Report</v-card-title>
             <v-card-text>
-              <v-list lines="three">
+              <v-list class="preflight-checks" lines="three">
                 <v-list-item
                   v-for="item in report.checks"
                   :key="item.id"
@@ -75,7 +75,7 @@
                     {{ item.category }} · {{ formatPreflightText(item.detail) }}
                   </v-list-item-subtitle>
                   <template #append>
-                    <div class="d-flex align-center ga-2">
+                    <div class="d-flex align-center flex-wrap ga-2">
                       <v-chip :color="checkColor(item.status)" size="small">
                         {{ item.status }}
                       </v-chip>
@@ -303,6 +303,24 @@ export default {
 .preflight-check {
   border-left: 4px solid transparent;
   border-radius: 6px;
+}
+
+.preflight-checks {
+  container-type: inline-size;
+}
+
+.preflight-check :deep(.v-list-item-title),
+.preflight-check :deep(.v-list-item-subtitle) {
+  white-space: normal;
+  -webkit-line-clamp: unset;
+}
+
+@container (width < 460px) {
+  .preflight-check {
+    grid-template-areas: "prepend content" ". append";
+    grid-template-columns: max-content minmax(0, 1fr);
+    row-gap: 6px;
+  }
 }
 
 .preflight-check--ready {

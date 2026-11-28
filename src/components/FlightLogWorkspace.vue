@@ -2,9 +2,11 @@
   <v-row v-if="active">
     <v-col>
       <v-card class="flight-log-card">
-        <v-card-title class="d-flex align-center justify-space-between">
+        <v-card-title
+          class="d-flex align-center justify-space-between flex-wrap ga-2"
+        >
           <span>Onboard logs</span>
-          <div class="d-flex ga-2">
+          <div class="d-flex flex-wrap ga-2">
             <v-btn
               size="small"
               variant="outlined"
@@ -29,11 +31,12 @@
             <v-list-item
               v-for="log in onboardLogs"
               :key="log.id"
+              class="onboard-log"
               :title="log.name"
               :subtitle="formatFileSize(log.size)"
             >
               <template #append>
-                <div class="d-flex ga-2 onboard-actions">
+                <div class="d-flex flex-wrap ga-2 onboard-actions">
                   <v-btn
                     size="small"
                     color="primary"
@@ -109,7 +112,7 @@
               <span class="text-caption text-medium-emphasis">Current log</span>
               <strong>{{ session.name }}</strong>
             </div>
-            <div class="d-flex flex-wrap ga-2 justify-end">
+            <div class="d-flex flex-wrap ga-2">
               <v-btn color="primary" @click="openCurrentInFlights">
                 Open in Flights &nearr;
               </v-btn>
@@ -490,6 +493,7 @@ export default {
 <style scoped>
 .flight-log-card {
   min-height: 150px;
+  container-type: inline-size;
 }
 
 .flight-log-card :deep(.v-card-title) {
@@ -507,6 +511,7 @@ export default {
 
 .current-log-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
@@ -516,13 +521,15 @@ export default {
 .current-log-heading > div:first-child {
   display: grid;
   gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-@media (max-width: 1000px) {
-  .current-log-heading,
-  .onboard-actions {
-    align-items: stretch;
-    flex-direction: column;
+@container (width < 640px) {
+  .onboard-log {
+    grid-template-areas: "content" "append";
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
   }
 }
 </style>

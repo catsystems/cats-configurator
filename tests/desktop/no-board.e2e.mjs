@@ -94,6 +94,28 @@ describe("Configurator desktop without a board", () => {
     await $("#usb-access-title").waitForDisplayed({ reverse: true });
   });
 
+  it("keeps the Vega picker and welcome heading readable in narrow windows", async () => {
+    for (const width of [390, 620]) {
+      await browser.setWindowRect(null, null, width, 760);
+      await browser.waitUntil(
+        () =>
+          browser.execute((width) => {
+            const picker = document.querySelector(".port-selector");
+            const heading = document.querySelector(".home-card .v-card-title");
+            return (
+              window.innerWidth <= width + 2 &&
+              picker?.getBoundingClientRect().width >= 140 &&
+              heading?.scrollWidth <= heading?.clientWidth &&
+              document.documentElement.scrollWidth <= window.innerWidth
+            );
+          }, width),
+        {
+          timeoutMsg: `The Vega picker or welcome heading clipped at ${width}px`,
+        },
+      );
+    }
+  });
+
   it("reflows the window and opens the offline Ground Station radio guide", async () => {
     await browser.setWindowRect(null, null, 700, 760);
     const toggle = await $(navigationToggle);
@@ -116,7 +138,7 @@ describe("Configurator desktop without a board", () => {
     assert.equal(await $("button=Update Ground Station").isEnabled(), false);
     assert.equal(await $("button=Prepare radio firmware").isEnabled(), false);
 
-    await browser.setWindowRect(null, null, 1120, 760);
+    await browser.setWindowRect(null, null, 1200, 760);
     await toggle.waitForExist({
       reverse: true,
       timeoutMsg: "The window manager did not provide a wide viewport",

@@ -3,7 +3,7 @@
     <v-container fluid :class="{ 'pa-0': embedded }">
       <v-form ref="form">
         <v-row v-if="data && Object.keys(data).length >= timerKeys.length * 3">
-          <v-col sm="12" md="6" xxl="3" v-for="key in timerKeys" :key="key">
+          <v-col cols="12" md="6" xxl="3" v-for="key in timerKeys" :key="key">
             <v-card class="timer-card" height="auto" width="100%">
               <v-card-title>
                 <v-row>

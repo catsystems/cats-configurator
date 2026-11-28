@@ -194,67 +194,71 @@
       <RadioUpdateGuide @close="radioGuideOpen = false" />
     </v-dialog>
 
-    <v-dialog v-model="dialog" max-width="640" :persistent="busy">
-      <v-card class="pa-5">
-        <h2 class="text-h5 mb-3">
-          {{
-            confirmTarget === "telemetry"
-              ? "Prepare Ground Station radio firmware"
-              : "Confirm firmware update"
-          }}
-        </h2>
-        <p class="mb-3">
-          {{ confirmTarget === "telemetry" ? "Copy firmware" : "Install" }}
-          {{ asset(confirmTarget)?.version }}
-          {{ confirmTarget === "telemetry" ? "to" : "on" }}
-          {{ device(confirmTarget)?.label }}?
-        </p>
-        <v-checkbox
-          v-model="safetyConfirmed"
-          :label="
-            confirmTarget === 'vega'
-              ? 'Deployment charges are disconnected and Vega is safely on the bench.'
-              : confirmTarget === 'telemetry'
-                ? 'This is my Ground Station drive. Tracking and recording have stopped, and its files are closed.'
-                : 'Tracking and recording have stopped, and all Ground Station drive files are closed.'
-          "
-          hide-details
-          class="mb-3"
-        />
-        <v-checkbox
-          v-if="sameVersion"
-          v-model="reinstallConfirmed"
-          label="I want to reinstall the same firmware version."
-          hide-details
-          class="mb-3"
-        />
-        <v-checkbox
-          v-if="unknownVersion"
-          v-model="unknownConfirmed"
-          label="The installed version is unknown or unverified. I want to continue without a verified installed version."
-          hide-details
-          class="mb-3"
-        />
-        <p
-          v-if="confirmTarget === 'telemetry'"
-          class="text-body-2 text-medium-emphasis mb-4"
-        >
-          Configurator prepares the file only. Safely eject the drive
-          afterwards, then open Settings → System → Update Firmware → Radio
-          Receivers on the Ground Station. Select the file and confirm updating
-          both radios on its screen. Keep the Ground Station powered throughout
-          the update.
-        </p>
-        <p v-else class="text-body-2 text-medium-emphasis mb-4">
-          Keep USB connected. Cancellation is only available before entering the
-          bootloader.
-        </p>
-        <div class="d-flex justify-end ga-3">
+    <v-dialog v-model="dialog" max-width="640" :persistent="busy" scrollable>
+      <v-card>
+        <v-card-title class="px-5 pt-5 pb-0">
+          <h2 class="text-h5 text-wrap">
+            {{
+              confirmTarget === "telemetry"
+                ? "Prepare Ground Station radio firmware"
+                : "Confirm firmware update"
+            }}
+          </h2>
+        </v-card-title>
+        <v-card-text class="px-5 pt-3 pb-0">
+          <p class="mb-3">
+            {{ confirmTarget === "telemetry" ? "Copy firmware" : "Install" }}
+            {{ asset(confirmTarget)?.version }}
+            {{ confirmTarget === "telemetry" ? "to" : "on" }}
+            {{ device(confirmTarget)?.label }}?
+          </p>
+          <v-checkbox
+            v-model="safetyConfirmed"
+            :label="
+              confirmTarget === 'vega'
+                ? 'Deployment charges are disconnected and Vega is safely on the bench.'
+                : confirmTarget === 'telemetry'
+                  ? 'This is my Ground Station drive. Tracking and recording have stopped, and its files are closed.'
+                  : 'Tracking and recording have stopped, and all Ground Station drive files are closed.'
+            "
+            hide-details
+            class="mb-3"
+          />
+          <v-checkbox
+            v-if="sameVersion"
+            v-model="reinstallConfirmed"
+            label="I want to reinstall the same firmware version."
+            hide-details
+            class="mb-3"
+          />
+          <v-checkbox
+            v-if="unknownVersion"
+            v-model="unknownConfirmed"
+            label="The installed version is unknown or unverified. I want to continue without a verified installed version."
+            hide-details
+            class="mb-3"
+          />
+          <p
+            v-if="confirmTarget === 'telemetry'"
+            class="text-body-2 text-medium-emphasis mb-4"
+          >
+            Configurator prepares the file only. Safely eject the drive
+            afterwards, then open Settings → System → Update Firmware → Radio
+            Receivers on the Ground Station. Select the file and confirm
+            updating both radios on its screen. Keep the Ground Station powered
+            throughout the update.
+          </p>
+          <p v-else class="text-body-2 text-medium-emphasis mb-4">
+            Keep USB connected. Cancellation is only available before entering
+            the bootloader.
+          </p>
+        </v-card-text>
+        <v-card-actions class="justify-end flex-wrap ga-3 px-5 pb-5">
           <v-btn variant="text" @click="dialog = false">Back</v-btn
           ><v-btn color="primary" :disabled="!confirmed" @click="start">{{
             confirmTarget === "telemetry" ? "Prepare file" : "Start update"
           }}</v-btn>
-        </div>
+        </v-card-actions>
       </v-card>
     </v-dialog>
   </v-container>

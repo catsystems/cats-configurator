@@ -8,6 +8,7 @@
     />
     <NavPanel
       v-model="navigationOpen"
+      :compact="compact"
       :items="navItems"
       :usb-setup-available="Boolean(usbSetup && !usbSetup.installed)"
       @open-usb-access="openUsbAccess"
@@ -47,7 +48,7 @@ export default {
     UsbAccessDialog,
   },
   setup() {
-    const { smAndDown: compact } = useDisplay();
+    const { mobile: compact } = useDisplay({ mobileBreakpoint: 1100 });
     return { compact };
   },
   data() {

@@ -45,5 +45,6 @@ export default {
 <style scoped>
 .home-card :deep(.v-card-title) {
   min-height: 56px;
+  white-space: normal;
 }
 </style>
