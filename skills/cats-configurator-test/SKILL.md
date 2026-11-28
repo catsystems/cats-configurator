@@ -19,6 +19,8 @@ For a full matrix, use one source revision on native hosts for all three operati
 
 With a native display, build the [test-only WebdriverIO app](references/desktop.md#native-webdriverio-suite) once per host, then run `npm run test:desktop` for the no-board suite, `npm run test:desktop -- vega --port PORT --log FILE.cfl` for Vega, or `npm run test:desktop -- gs` for Ground Station. The bench references cover the live browser check and the explicit options for applying selected firmware on test devices. Run unplugged package checks separately when the requested evidence is for the shipped installer.
 
+The Vega desktop suite always runs the [configuration persistence check](references/vega.md#configuration-persistence) on the designated test board.
+
 Use the supplied safe-mode test devices. Skip backups for these devices. Keep external loads disconnected as required by the app's update flow. Use Configurator's normal UI and built-in confirmations for device writes within the requested test. For an unexplained physical failure, inspect the device state before retrying and follow the app's recovery path. Use a synthetic or designated disposable log for the Flights handoff. Saving that log to a Flights account is a separate check when requested.
 
 Report each check as passed, failed, skipped, or blocked with the OS and mode, observed result, and supporting command output, screenshot, or log excerpt. Distinguish test-generated data from device data. Omit handoff tokens, credentials, and unnecessary identifiers from evidence. Include the exact remaining step when a person or another OS is needed.

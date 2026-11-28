@@ -40,14 +40,19 @@ export async function hostCall(group, method, ...args) {
     (group, method, args, done) => {
       window.cats[group][method](...args).then(
         (value) => done({ value }),
-        (error) => done({ error: error.message }),
+        (error) =>
+          done({ error: { message: error.message, code: error.code } }),
       );
     },
     group,
     method,
     args,
   );
-  if (result.error) throw new Error(result.error);
+  if (result.error) {
+    throw Object.assign(new Error(result.error.message), {
+      code: result.error.code,
+    });
+  }
   return result.value;
 }
 
