@@ -1,5 +1,10 @@
 <template>
-  <v-app-bar color="grey-darken-4" theme="catsDark">
+  <v-app-bar
+    color="grey-darken-4"
+    theme="catsDark"
+    :height="stacked ? 104 : 64"
+    :class="{ 'app-bar--compact': compact, 'app-bar--stacked': stacked }"
+  >
     <v-app-bar-nav-icon
       v-if="compact"
       id="navigation-toggle"
@@ -22,6 +27,7 @@
     <v-spacer></v-spacer>
     <div class="app-bar-controls d-flex align-center">
       <v-btn
+        aria-label="Refresh serial ports"
         class="mr-2"
         :loading="isFetchingPorts"
         :disabled="active || connectionPending || firmwareBusy"
@@ -98,7 +104,9 @@
 </template>
 
 <script>
+import { computed } from "vue";
 import { mapActions, mapState } from "pinia";
+import { useDisplay } from "vuetify";
 import { useAppStore } from "@/store";
 import logoImage from "@/assets/logos/logo_white_small.png";
 import {
@@ -116,6 +124,11 @@ import {
 
 export default {
   name: "AppBar",
+  setup() {
+    const { width } = useDisplay();
+    const stacked = computed(() => width.value < 480);
+    return { stacked };
+  },
   props: {
     compact: Boolean,
     navigationOpen: Boolean,
@@ -337,20 +350,31 @@ export default {
   min-width: 0;
 }
 
-@media (width < 960px) {
-  .app-brand {
-    margin-inline-start: 0;
-  }
+.app-bar--compact .app-brand {
+  margin-inline-start: 0;
+}
 
-  .app-bar-controls {
-    padding-inline-end: 12px;
+.app-bar--compact .app-bar-controls {
+  padding-inline-end: 12px;
+}
+
+@media (width < 760px) {
+  .v-app-bar:not(.app-bar--stacked) .app-brand__copy {
+    display: none;
   }
 }
 
-@media (width < 600px) {
-  .app-brand__copy {
-    display: none;
-  }
+.app-bar--stacked :deep(.v-toolbar__content) {
+  flex-wrap: wrap;
+}
+
+.app-bar--stacked .app-bar-controls {
+  width: 100%;
+  padding-inline: 12px;
+}
+
+.app-bar--stacked .port-selector {
+  flex: 1 1 auto;
 }
 
 .v-btn--disabled.bg-primary {

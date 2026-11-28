@@ -2,7 +2,7 @@
   <v-navigation-drawer
     id="app-navigation"
     :model-value="modelValue"
-    mobile-breakpoint="md"
+    :mobile="compact"
     retain-focus
     order="1"
     width="300"
@@ -84,6 +84,7 @@ export default {
     UnitSwitch,
   },
   props: {
+    compact: Boolean,
     items: {
       type: Array,
       default: () => [],
