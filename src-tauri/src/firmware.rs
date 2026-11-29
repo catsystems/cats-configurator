@@ -367,14 +367,20 @@ impl FirmwareManager {
             devices.push(Device {
                 id: Uuid::new_v4().to_string(),
                 target: Target::Telemetry,
-                label: format!("GS radio firmware destination ({})", drive.volume.root.display()),
+                label: format!(
+                    "GS radio firmware destination ({})",
+                    drive.volume.root.display()
+                ),
                 mode: "storage".into(),
                 version: None,
                 version_source: "file-unverified".into(),
                 notice: None,
                 port: None,
                 drive: None,
-                telemetry_versions: Some([drive.versions.telemetry_1.clone(), drive.versions.telemetry_2.clone()]),
+                telemetry_versions: Some([
+                    drive.versions.telemetry_1.clone(),
+                    drive.versions.telemetry_2.clone(),
+                ]),
                 telemetry_drive: Some(drive),
             });
         }
@@ -467,11 +473,7 @@ impl FirmwareManager {
                 false,
             );
         } else {
-            self.stage(
-                "preparing",
-                "Preparing the firmware update…",
-                true,
-            );
+            self.stage("preparing", "Preparing the firmware update…", true);
         }
         let manager = Arc::clone(self);
         tauri::async_runtime::spawn(async move {
@@ -892,11 +894,7 @@ impl FirmwareManager {
         };
         job.device.drive = Some(drive.clone());
         job.device.mode = "recovery".into();
-        self.stage(
-            "copying",
-            "Copying Ground Station firmware…",
-            false,
-        );
+        self.stage("copying", "Copying Ground Station firmware…", false);
         hardware::copy_uf2(&drive, bytes).await?;
         // The recovery drive can disappear during final sync after the
         // full image was submitted. Verify the restarted device either way.
