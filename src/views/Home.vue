@@ -5,11 +5,17 @@
         <v-card class="home-card">
           <v-card-title>Welcome to the CATS configurator</v-card-title>
           <v-card-text>
-            <a
-              href="https://github.com/catsystems/cats-embedded/wiki/Installation"
-              @click.prevent="openDocumentation"
-              >Connection guide</a
-            >
+            <p>
+              Connect your board and get started. <br />
+              If you are having issues connecting, please refer to the getting
+              started guide in the
+              <a
+                href="https://catsystems.io/manual#loc-21"
+                @click.prevent="openDocumentation"
+              >
+                CATS User Manual
+              </a>
+            </p>
           </v-card-text>
         </v-card>
       </v-col>
@@ -27,10 +33,8 @@ export default {
     FlightLogWorkspace,
   },
   methods: {
-    openDocumentation() {
-      return window.cats.app.openExternal(
-        "https://github.com/catsystems/cats-embedded/wiki/Installation",
-      );
+    openDocumentation(event) {
+      return window.cats.app.openExternal(event.currentTarget.href);
     },
   },
 };
