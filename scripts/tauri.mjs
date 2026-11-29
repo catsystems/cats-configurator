@@ -31,6 +31,21 @@ if (env.CI === "true" || env.CI === "1") {
   env.CATS_BUILD_TIMESTAMP = new Date().toISOString();
 }
 
+const command = process.argv[2];
+if (
+  process.platform === "darwin" &&
+  (command === "build" || command === "bundle") &&
+  !process.argv.includes("--no-bundle")
+) {
+  const packageHelper = spawnSync("sh", ["scripts/build-vega-log-access.sh"], {
+    cwd: root,
+    env,
+    stdio: "inherit",
+  });
+  if (packageHelper.error) console.error(packageHelper.error.message);
+  if (packageHelper.status !== 0) process.exit(packageHelper.status ?? 1);
+}
+
 const result = spawnSync(process.execPath, [cli, ...process.argv.slice(2)], {
   cwd: root,
   env,

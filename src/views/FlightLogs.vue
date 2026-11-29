@@ -1,6 +1,6 @@
 <template>
   <v-container fluid>
-    <FlightLogWorkspace title="Open a Vega flight log (.cfl)" />
+    <FlightLogWorkspace title="Open a Vega flight log (.cfl)" browse-attached />
   </v-container>
 </template>
 

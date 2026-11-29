@@ -98,6 +98,8 @@ window.cats = {
     exportHtml: (sessionId, useImperialUnits) =>
       call("flight_log_export_html", { sessionId, useImperialUnits }),
     discoverOnboard: () => call("flight_log_discover_onboard"),
+    vegaAttached: () => call("flight_log_vega_attached"),
+    enableMacAccess: () => call("flight_log_enable_mac_access"),
     chooseOnboardDrive: () => call("flight_log_choose_onboard"),
     refreshOnboard: () => call("flight_log_refresh_onboard"),
     clearOnboard: () => call("flight_log_clear_onboard"),
@@ -110,6 +112,7 @@ window.cats = {
     cancelFlightsHandoff: () => call("flight_log_cancel_handoff"),
     onOnboardChanged: (callback) =>
       subscribe("flight-log:onboard-changed", callback),
+    onVegaChanged: (callback) => subscribe("flight-log:vega-changed", callback),
     onHandoffState: (callback) =>
       subscribe("flight-log:handoff-state", callback),
   },

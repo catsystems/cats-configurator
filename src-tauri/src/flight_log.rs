@@ -39,8 +39,24 @@ struct OnboardLog {
     id: Uuid,
     log_number: Option<u32>,
     name: String,
-    path: PathBuf,
+    location: OnboardLocation,
     size: u64,
+}
+
+#[derive(Clone)]
+enum OnboardLocation {
+    Mounted(PathBuf),
+    #[cfg(target_os = "macos")]
+    Vega(
+        std::sync::Arc<crate::macos_vega_disk::ConnectedVolume>,
+        crate::macos_vega_disk::FileEntry,
+    ),
+}
+
+impl OnboardLocation {
+    fn is_read_only(&self) -> bool {
+        !matches!(self, Self::Mounted(_))
+    }
 }
 
 impl OnboardLog {
@@ -49,7 +65,8 @@ impl OnboardLog {
             "id": self.id,
             "logNumber": self.log_number,
             "name": self.name,
-            "size": self.size
+            "size": self.size,
+            "readOnly": self.location.is_read_only()
         })
     }
 }
@@ -77,6 +94,8 @@ struct FlightLogState {
 #[derive(Default)]
 pub struct FlightLogManager {
     state: Mutex<FlightLogState>,
+    #[cfg(target_os = "macos")]
+    vega: crate::macos_vega_disk::Cache,
 }
 
 fn read_u16(bytes: &[u8], at: usize) -> Option<u16> {
@@ -418,7 +437,7 @@ fn list_volume_logs(root: &Path, hidden: &HashSet<String>) -> Result<Vec<Onboard
             id: Uuid::new_v4(),
             log_number,
             name,
-            path,
+            location: OnboardLocation::Mounted(path),
             size: metadata.len(),
         });
     }
@@ -506,20 +525,25 @@ impl FlightLogManager {
                 "Flight log changed while it was being loaded.",
             ));
         }
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        Ok(self.load_bytes(name, source, bytes).await)
+    }
+
+    async fn load_bytes(&self, name: String, source: &str, bytes: Vec<u8>) -> Value {
         let session = FlightLogSession {
             id: Uuid::new_v4(),
             source: source.into(),
-            name: path
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned(),
+            name,
             flight_log: parse_flight_log(&bytes),
             bytes,
         };
         let public = session.public();
         self.state.lock().await.session = Some(session);
-        Ok(public)
+        public
     }
 
     pub async fn select_volume(&self, root: PathBuf) -> Result<Value, HostError> {
@@ -536,42 +560,82 @@ impl FlightLogManager {
     }
 
     pub async fn discover(&self) -> Value {
+        self.find_onboard(false).await
+    }
+
+    async fn find_onboard(&self, _refresh_vega: bool) -> Value {
         if let Ok(path) = std::env::var("CATS_FAKE_CATS_DRIVE") {
             return self
                 .select_volume(PathBuf::from(path))
                 .await
                 .unwrap_or_else(|_| json!({ "status": "not-found", "logs": [] }));
         }
-        let mut matches = Vec::new();
-        #[cfg(target_os = "windows")]
-        let candidates = ('A'..='Z')
-            .map(|letter| PathBuf::from(format!("{letter}:\\")))
-            .collect::<Vec<_>>();
-        #[cfg(target_os = "macos")]
-        let candidates = child_directories(Path::new("/Volumes"), 0);
-        #[cfg(all(unix, not(target_os = "macos")))]
-        let candidates = ["/media", "/run/media", "/mnt"]
-            .into_iter()
-            .flat_map(|root| child_directories(Path::new(root), 1))
-            .collect::<Vec<_>>();
-        for candidate in candidates {
-            if let Ok(root) = validate_volume(&candidate) {
-                matches.push(root);
-            }
-        }
-        matches.sort();
-        matches.dedup();
+        let mut matches = mounted_cats_volumes();
         if matches.len() == 1 {
             return self
                 .select_volume(matches.remove(0))
                 .await
                 .unwrap_or_else(|_| json!({ "status": "unavailable", "logs": [] }));
         }
+        let status = if matches.len() > 1 {
+            "multiple"
+        } else {
+            "not-found"
+        };
+        #[cfg(target_os = "macos")]
+        let status = if matches.is_empty() {
+            match self.discover_vega_disk(_refresh_vega).await {
+                Ok(result) => return result,
+                Err(status) => status,
+            }
+        } else {
+            status
+        };
+        self.clear().await;
+        json!({ "status": status, "logs": [] })
+    }
+
+    #[cfg(target_os = "macos")]
+    async fn discover_vega_disk(&self, refresh: bool) -> Result<Value, &'static str> {
+        use crate::macos_vega_disk::Access;
+        let volume = match self.vega.get(refresh).await {
+            Ok(Access::Missing) => return Err("not-found"),
+            Ok(Access::Multiple) => return Err("multiple"),
+            Ok(Access::NeedsSetup) => return Err("mac-access-required"),
+            Ok(Access::NeedsUpgrade) => return Err("mac-access-upgrade"),
+            Ok(Access::Ready(volume)) => volume,
+            Err(error) => {
+                eprintln!(
+                    "Vega log discovery failed ({}): {}",
+                    error.code, error.message
+                );
+                return Err("unavailable");
+            }
+        };
         let mut state = self.state.lock().await;
+        if state.onboard.values().any(|log| {
+            matches!(&log.location, OnboardLocation::Vega(previous, _)
+                if std::sync::Arc::ptr_eq(previous, &volume))
+        }) {
+            return Ok(json!({ "status": "ready", "logs": public_onboard(&state.onboard) }));
+        }
+        let logs = volume.entries().iter().cloned().map(|file| {
+            let id = Uuid::new_v4();
+            (
+                id,
+                OnboardLog {
+                    id,
+                    log_number: file.name[2..5].parse().ok(),
+                    name: file.name.clone(),
+                    size: u64::from(file.size),
+                    location: OnboardLocation::Vega(std::sync::Arc::clone(&volume), file),
+                },
+            )
+        });
         state.volume_root = None;
-        state.onboard.clear();
         state.hidden_names.clear();
-        json!({ "status": if matches.len() > 1 { "multiple" } else { "not-found" }, "logs": [] })
+        state.onboard = logs.collect();
+        Ok(json!({ "status": "ready", "logs": public_onboard(&state.onboard) }))
     }
 
     pub async fn refresh(&self) -> Value {
@@ -581,7 +645,39 @@ impl FlightLogManager {
                 .select_volume(root)
                 .await
                 .unwrap_or_else(|_| json!({ "status": "unavailable", "logs": [] })),
-            None => self.discover().await,
+            None => self.find_onboard(true).await,
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub async fn watch_vega(&self, event_bus: &crate::events::EventBus) {
+        use crate::macos_vega_disk::{detected_devices, is_vega};
+        use futures_util::StreamExt;
+        use nusb::hotplug::HotplugEvent;
+
+        let Ok(mut events) = nusb::watch_devices() else {
+            return;
+        };
+        let mut connected = detected_devices()
+            .await
+            .map(|devices| devices.map(|device| device.id()).collect::<HashSet<_>>())
+            .unwrap_or_default();
+        while let Some(event) = events.next().await {
+            match event {
+                HotplugEvent::Connected(device) if is_vega(&device) => {
+                    connected.insert(device.id());
+                }
+                HotplugEvent::Disconnected(id) if connected.remove(&id) => {
+                    self.vega.detach(id).await;
+                    let mut state = self.state.lock().await;
+                    state.onboard.retain(|_, log| {
+                        !matches!(&log.location, OnboardLocation::Vega(volume, _)
+                            if volume.matches_attachment(id))
+                    });
+                }
+                _ => continue,
+            }
+            event_bus.send("flight-log:vega-changed", json!(!connected.is_empty()));
         }
     }
 
@@ -593,28 +689,53 @@ impl FlightLogManager {
         json!({ "status": "not-found", "logs": [] })
     }
 
+    pub async fn serial_disconnected(&self) -> Value {
+        #[cfg(target_os = "macos")]
+        {
+            let state = self.state.lock().await;
+            if let Some(volume) = state.onboard.values().find_map(|log| match &log.location {
+                OnboardLocation::Vega(volume, _) => Some(volume),
+                _ => None,
+            }) && volume.is_attached().await.unwrap_or(false)
+            {
+                return json!({ "status": "ready", "logs": public_onboard(&state.onboard) });
+            }
+        }
+        self.clear().await
+    }
+
     pub async fn open_onboard(&self, id: &str) -> Result<Value, HostError> {
         let id = Uuid::parse_str(id)
             .map_err(|_| HostError::new("invalid_log", "Onboard flight-log ID is invalid."))?;
-        let (root, path) = {
+        let (root, log) = {
             let state = self.state.lock().await;
-            let log = state.onboard.get(&id).ok_or_else(|| {
+            let log = state.onboard.get(&id).cloned().ok_or_else(|| {
                 HostError::new(
                     "stale_log",
                     "This onboard flight log is no longer available.",
                 )
             })?;
-            (state.volume_root.clone().unwrap(), log.path.clone())
+            (state.volume_root.clone(), log)
         };
-        let real = fs::canonicalize(path)
-            .map_err(|error| HostError::new("flight_log_read_failed", error.to_string()))?;
-        if !contained(&root, &real) {
-            return Err(HostError::new(
-                "path_escape",
-                "Rejected a flight log outside the selected CATS drive.",
-            ));
+        match log.location {
+            OnboardLocation::Mounted(path) => {
+                let real = fs::canonicalize(path)
+                    .map_err(|error| HostError::new("flight_log_read_failed", error.to_string()))?;
+                if !root.is_some_and(|root| contained(&root, &real)) {
+                    return Err(HostError::new(
+                        "path_escape",
+                        "Rejected a flight log outside the selected CATS drive.",
+                    ));
+                }
+                self.load_path(real, "onboard").await
+            }
+            #[cfg(target_os = "macos")]
+            OnboardLocation::Vega(volume, file) => {
+                self.state.lock().await.session = None;
+                let bytes = volume.read(&file).await?;
+                Ok(self.load_bytes(log.name, "onboard", bytes).await)
+            }
         }
-        self.load_path(real, "onboard").await
     }
 
     pub async fn onboard_name(&self, id: &str) -> Result<String, HostError> {
@@ -625,6 +746,7 @@ impl FlightLogManager {
             .await
             .onboard
             .get(&id)
+            .filter(|log| !log.location.is_read_only())
             .map(|log| log.name.clone())
             .ok_or_else(|| {
                 HostError::new(
@@ -680,6 +802,27 @@ impl FlightLogManager {
         }
         Ok(destination)
     }
+}
+
+fn mounted_cats_volumes() -> Vec<PathBuf> {
+    #[cfg(target_os = "windows")]
+    let candidates = ('A'..='Z')
+        .map(|letter| PathBuf::from(format!("{letter}:\\")))
+        .collect::<Vec<_>>();
+    #[cfg(target_os = "macos")]
+    let candidates = child_directories(Path::new("/Volumes"), 0);
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let candidates = ["/media", "/run/media", "/mnt"]
+        .into_iter()
+        .flat_map(|root| child_directories(Path::new(root), 1))
+        .collect::<Vec<_>>();
+    let mut matches = candidates
+        .into_iter()
+        .filter_map(|candidate| validate_volume(&candidate).ok())
+        .collect::<Vec<_>>();
+    matches.sort();
+    matches.dedup();
+    matches
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -852,7 +995,7 @@ mod tests {
                     id,
                     log_number: Some(number),
                     name: name.into(),
-                    path: name.into(),
+                    location: OnboardLocation::Mounted(PathBuf::from(name)),
                     size: 1,
                 },
             );

@@ -3,6 +3,8 @@ mod events;
 mod firmware;
 mod flight_log;
 mod handoff;
+#[cfg(target_os = "macos")]
+mod macos_vega_disk;
 mod preflight;
 mod profile;
 mod protocol;
@@ -263,7 +265,7 @@ async fn app_install_update<R: tauri::Runtime>(
 fn serial_list() -> Result<Vec<SerialPortSummary>, HostError> {
     #[cfg(feature = "desktop-test")]
     match std::env::var("CATS_DESKTOP_TEST_MODE").as_deref() {
-        Ok("no-board" | "gs") => return Ok(Vec::new()),
+        Ok("no-board" | "gs" | "vega-storage") => return Ok(Vec::new()),
         Ok("vega") if std::env::var("CATS_DESKTOP_TEST_WITH_GS").as_deref() != Ok("1") => {
             let selected = std::env::var("CATS_DESKTOP_TEST_VEGA_PORT").unwrap_or_default();
             let ports = SerialManager::list()?;
@@ -935,12 +937,56 @@ async fn flight_log_current(state: State<'_, AppState>) -> Result<Value, HostErr
 }
 
 #[tauri::command]
+async fn flight_log_vega_attached() -> Result<bool, HostError> {
+    #[cfg(feature = "desktop-test")]
+    if matches!(
+        std::env::var("CATS_DESKTOP_TEST_MODE").as_deref(),
+        Ok("no-board" | "gs")
+    ) {
+        return Ok(false);
+    }
+    #[cfg(target_os = "macos")]
+    return Ok(macos_vega_disk::detected_devices().await?.next().is_some());
+    #[cfg(not(target_os = "macos"))]
+    Ok(false)
+}
+
+#[tauri::command]
 async fn flight_log_discover_onboard(state: State<'_, AppState>) -> Result<Value, HostError> {
     let result = state.flight_logs.discover().await;
     state
         .events
         .send("flight-log:onboard-changed", result.clone());
     Ok(result)
+}
+
+#[tauri::command]
+async fn flight_log_enable_mac_access(app: tauri::AppHandle) -> Result<(), HostError> {
+    #[cfg(target_os = "macos")]
+    {
+        let package = app
+            .path()
+            .resource_dir()
+            .map_err(|error| HostError::new("vega_setup_unavailable", error.to_string()))?
+            .join(macos_vega_disk::INSTALLER);
+        if !package.is_file() {
+            return Err(HostError::new(
+                "vega_setup_unavailable",
+                "Open the packaged macOS Configurator to set up Vega log access.",
+            ));
+        }
+        app.opener()
+            .open_path(package.to_string_lossy(), None::<&str>)
+            .map_err(|error| HostError::new("vega_setup_unavailable", error.to_string()))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        Err(HostError::new(
+            "vega_setup_unavailable",
+            "Vega log access setup is available only on macOS.",
+        ))
+    }
 }
 
 #[tauri::command]
@@ -969,7 +1015,7 @@ async fn flight_log_refresh_onboard(state: State<'_, AppState>) -> Result<Value,
 
 #[tauri::command]
 async fn flight_log_clear_onboard(state: State<'_, AppState>) -> Result<Value, HostError> {
-    let result = state.flight_logs.clear().await;
+    let result = state.flight_logs.serial_disconnected().await;
     state
         .events
         .send("flight-log:onboard-changed", result.clone());
@@ -1262,6 +1308,22 @@ pub fn run() {
             app.state::<AppState>()
                 .firmware
                 .set_cache(app.path().app_cache_dir()?);
+            #[cfg(target_os = "macos")]
+            {
+                let state = app.state::<AppState>();
+                let logs = Arc::clone(&state.flight_logs);
+                let events = Arc::clone(&state.events);
+                #[cfg(feature = "desktop-test")]
+                let watch_storage = !matches!(
+                    std::env::var("CATS_DESKTOP_TEST_MODE").as_deref(),
+                    Ok("no-board" | "gs")
+                );
+                #[cfg(not(feature = "desktop-test"))]
+                let watch_storage = true;
+                if watch_storage {
+                    tauri::async_runtime::spawn(async move { logs.watch_vega(&events).await });
+                }
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -1322,6 +1384,8 @@ pub fn run() {
                 flight_log_export_csv,
                 flight_log_export_html,
                 flight_log_discover_onboard,
+                flight_log_vega_attached,
+                flight_log_enable_mac_access,
                 flight_log_choose_onboard,
                 flight_log_refresh_onboard,
                 flight_log_clear_onboard,

@@ -177,7 +177,10 @@ export default {
         this.connectionPending = false;
         this.connectBtnLoading = false;
         this.setActiveState(false);
-        if (!this.firmwareBusy) this.$router.push("/");
+        const browsingVegaLogs =
+          this.$route.path === "/flight-logs" &&
+          navigator.userAgent.includes("Macintosh");
+        if (!this.firmwareBusy && !browsingVegaLogs) this.$router.push("/");
       }),
     );
     void this.getPorts();

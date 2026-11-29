@@ -1,6 +1,11 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "bundle": {
-    "targets": ["app", "dmg"]
+    "targets": ["app", "dmg"],
+    "macOS": {
+      "files": {
+        "Resources/Vega Log Access.pkg": "target/vega-log-access/Vega Log Access.pkg"
+      }
+    }
   }
 }
