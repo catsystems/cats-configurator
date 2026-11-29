@@ -76,7 +76,11 @@ fn is_allowed_external_url(parsed: &url::Url) -> bool {
     safe_origin
         && match parsed.host_str() {
             Some("catsystems.io") => {
-                parsed.path() == "/flights" || parsed.path().starts_with("/flights/")
+                parsed.path() == "/flights"
+                    || parsed.path().starts_with("/flights/")
+                    || (parsed.path() == "/manual"
+                        && parsed.query().is_none()
+                        && parsed.fragment() == Some("loc-21"))
             }
             Some("github.com") => {
                 parsed
@@ -1463,11 +1467,12 @@ mod tests {
     }
 
     #[test]
-    fn external_links_allow_canonical_flights_and_cats_github_only() {
+    fn external_links_allow_canonical_flights_vega_manual_and_cats_github() {
         for link in [
             "https://catsystems.io/flights",
             "https://catsystems.io/flights/",
             "https://catsystems.io/flights/analyze",
+            "https://catsystems.io/manual#loc-21",
             "https://github.com/catsystems/cats-configurator/releases",
         ] {
             assert!(
@@ -1484,6 +1489,9 @@ mod tests {
             "https://catsystems.io/",
             "https://catsystems.io/flights-other",
             "https://catsystems.io/flights/../shop",
+            "https://catsystems.io/manual",
+            "https://catsystems.io/manual#loc-22",
+            "https://catsystems.io/manual?next=/shop#loc-21",
             "https://github.com/other/cats-configurator",
         ] {
             assert!(
