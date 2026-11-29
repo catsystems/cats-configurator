@@ -8,10 +8,6 @@
       <v-btn variant="text" @click="$emit('close')">Close guide</v-btn>
     </v-card-title>
     <v-card-text class="px-5 pb-6">
-      <p class="text-body-1 mb-3">
-        Configurator prepares the firmware file. Finish the installation on the
-        Ground Station to update both radio receivers.
-      </p>
       <v-alert type="warning" variant="tonal" class="mb-4">
         Ground Station radio-receiver updates require telemetry firmware 1.2.0
         or newer. Telemetry 1.1.3 and earlier cannot enter the update protocol;
@@ -20,9 +16,8 @@
         flash erase, so the installed firmware remains unchanged.
       </v-alert>
       <p class="text-body-2 text-medium-emphasis mb-6">
-        Screenshots are from the GS simulator. Filenames, versions, sizes and
-        checksums are examples; yours may differ. Use the arrow buttons to
-        navigate, A to select or install, and B to go back.
+        Screenshots show example values. Use the arrows to move, A to select or
+        install, and B to go back.
       </p>
       <ol class="radio-guide-steps">
         <li v-for="step in steps" :key="step.title">
@@ -65,7 +60,7 @@ export default {
     steps: [
       {
         title: "Prepare the file and safely eject the drive",
-        text: "Stop tracking, recording and radio testing. In Configurator, choose Prepare radio firmware and wait until the file is ready. Close any open GS files, then safely eject its USB drive using your computer. Keep the USB cable connected and the GS powered.",
+        text: "Stop tracking, recording and radio testing. In Configurator, choose Copy radio firmware to USB and wait until the file is ready. Close any open GS files, then safely eject its USB drive using your computer. Keep the USB cable connected and the GS powered.",
       },
       {
         title: "Open Radio Receivers on the GS",
@@ -107,7 +102,7 @@ export default {
       },
       {
         title: "Check Both radios verified",
-        text: "Confirm that the GS shows Both radios verified and that both Link 1 and Link 2 report the version you prepared. Once the update is complete, press B to go back. Power-cycle the GS, reconnect its USB drive, then use Check devices & releases in Configurator to refresh the displayed versions.",
+        text: "Confirm that the GS shows Both radios verified and that both Link 1 and Link 2 report the version you prepared. Once the update is complete, press B to go back. Power-cycle the GS, reconnect its USB drive, then use Check for updates in Configurator to refresh the displayed versions.",
         images: [
           {
             src: complete,

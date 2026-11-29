@@ -60,7 +60,7 @@ describe("application updates", () => {
     });
     const wrapper = render();
     await flushPromises();
-    expect(wrapper.text()).toContain("2.0.2 is available");
+    expect(wrapper.text()).toContain("Configurator 2.0.2 available");
     expect(window.cats.app.installUpdate).not.toHaveBeenCalled();
     let finish;
     window.cats.app.installUpdate.mockImplementation(
@@ -154,7 +154,9 @@ describe("application updates", () => {
     useAppStore().active = true;
     const wrapper = render();
     await flushPromises();
-    expect(wrapper.text()).toContain("Configurator will disconnect the device");
+    expect(wrapper.text()).toContain(
+      "The board will disconnect before the update starts.",
+    );
     const button = wrapper
       .findAll("button")
       .find((button) => button.text() === "Install and restart");
@@ -245,7 +247,7 @@ describe("application updates", () => {
     const wrapper = render();
     await flushPromises();
     expect(wrapper.text()).toContain("install it with your package manager");
-    expect(wrapper.text()).toContain("Download update");
+    expect(wrapper.text()).toContain("Open downloads");
     await wrapper.vm.install();
     expect(window.cats.app.openExternal).toHaveBeenCalledWith(
       "https://github.com/catsystems/cats-configurator/releases/latest",

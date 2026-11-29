@@ -68,6 +68,7 @@ pub struct Snapshot {
     pub retry_connection_only: bool,
     pub devices: Vec<Device>,
     pub available: Vec<Asset>,
+    pub releases_checked: bool,
     pub telemetry_version: Option<String>,
     pub platform_supported: bool,
 }
@@ -79,13 +80,14 @@ impl Default for Snapshot {
             cancellable: false,
             stage: "idle".into(),
             progress: None,
-            message: "Check for connected devices and official firmware releases.".into(),
+            message: "Check for updates.".into(),
             error: None,
             failed_stage: None,
             can_retry: false,
             retry_connection_only: false,
             devices: Vec::new(),
             available: Vec::new(),
+            releases_checked: false,
             telemetry_version: None,
             platform_supported: platform_enabled(),
         }
@@ -254,11 +256,7 @@ impl FirmwareManager {
     pub fn check(self: &Arc<Self>) -> Result<Snapshot, HostError> {
         self.begin()?;
         *self.job.lock().unwrap() = None;
-        self.stage(
-            "checking",
-            "Detecting devices and checking official stable releases…",
-            true,
-        );
+        self.stage("checking", "Checking for updates…", true);
         let manager = Arc::clone(self);
         tauri::async_runtime::spawn(async move {
             let result = tokio::select! {
@@ -282,7 +280,8 @@ impl FirmwareManager {
         {
             let mut state = self.snapshot.lock().unwrap();
             state.available = available;
-            state.message="Release check complete. Components without a versioned official asset are unavailable.".into();
+            state.releases_checked = true;
+            state.message = "Devices and releases checked.".into();
         }
         Ok(())
     }
@@ -339,8 +338,10 @@ impl FirmwareManager {
                         device.version_source = "version-json".into();
                     }
                     Ok(None) => {
-                        device.notice =
-                            Some("Mount the Ground Station USB drive to read version.json.".into())
+                        device.notice = Some(
+                            "Mount the Ground Station USB drive to check its firmware version."
+                                .into(),
+                        )
                     }
                     Err(error) => device.notice = Some(error.message),
                 }
@@ -355,7 +356,7 @@ impl FirmwareManager {
                 mode: "recovery".into(),
                 version: None,
                 version_source: "unknown".into(),
-                notice: Some("TinyUF2 recovery: installed application version is unknown.".into()),
+                notice: Some("Ground Station is in TinyUF2 recovery mode.".into()),
                 port: None,
                 drive: Some(drive),
                 telemetry_drive: None,
@@ -370,7 +371,7 @@ impl FirmwareManager {
                 mode: "storage".into(),
                 version: None,
                 version_source: "file-unverified".into(),
-                notice: Some("Confirm this is your Ground Station drive. Radio versions are cached in version.json; final installation is confirmed on the Ground Station.".into()),
+                notice: None,
                 port: None,
                 drive: None,
                 telemetry_versions: Some([drive.versions.telemetry_1.clone(), drive.versions.telemetry_2.clone()]),
@@ -413,7 +414,7 @@ impl FirmwareManager {
             .ok_or_else(|| {
                 HostError::new(
                     "firmware_device",
-                    "Check devices again and select a detected device.",
+                    "Check for updates again and select your device.",
                 )
             })?;
         let asset = state
@@ -468,7 +469,7 @@ impl FirmwareManager {
         } else {
             self.stage(
                 "preparing",
-                "Checking device safety and preparing the validated firmware…",
+                "Preparing the firmware update…",
                 true,
             );
         }
@@ -506,7 +507,7 @@ impl FirmwareManager {
             let drive = job.device.telemetry_drive.as_ref().ok_or_else(|| {
                 HostError::new(
                     "telemetry_staging",
-                    "Check devices and select the Ground Station drive.",
+                    "Check for updates and select the Ground Station USB drive.",
                 )
             })?;
             telemetry::check_drive(drive).await?;
@@ -606,11 +607,7 @@ impl FirmwareManager {
             }
             tokio::fs::remove_file(&path).await.map_err(cache_error)?;
         }
-        self.stage(
-            "downloading",
-            "Downloading firmware from the official GitHub release…",
-            true,
-        );
+        self.stage("downloading", "Downloading firmware…", true);
         let mut response = assets::client(true)?
             .get(&asset.url)
             .send()
@@ -642,11 +639,7 @@ impl FirmwareManager {
                 Some((bytes.len() as u64 * 100 / asset.size) as u8);
             self.emit();
         }
-        self.stage(
-            "validating",
-            "Validating firmware structure and digest…",
-            true,
-        );
+        self.stage("validating", "Checking the download…", true);
         assets::validate(asset, &bytes)?;
         self.cache_hashes
             .lock()
@@ -675,7 +668,7 @@ impl FirmwareManager {
             let mut state = self.snapshot.lock().unwrap();
             self.check_cancelled()?;
             state.stage = "awaiting-bootloader".into();
-            state.message = "Entering recovery mode. Keep the device connected.".into();
+            state.message = "Entering recovery mode…".into();
             state.cancellable = false;
             state.progress = None;
         }
@@ -684,13 +677,13 @@ impl FirmwareManager {
             Target::Vega => self.update_vega(job, &bytes).await,
             Target::GroundStation => self.update_gs(job, bytes).await,
             Target::Telemetry => {
-                self.stage("staging-telemetry", "Copying, flushing and reading back the telemetry image on the Ground Station drive…", false);
+                self.stage("staging-telemetry", "Copying radio firmware to USB…", false);
                 let drive = job.device.telemetry_drive.as_ref().ok_or_else(|| {
                     HostError::new("telemetry_staging", "Ground Station drive is missing.")
                 })?;
                 telemetry::stage(drive, &job.asset, &bytes).await?;
                 self.stage("prepared", &format!(
-                    "{} is ready in telemetry_firmware. Safely eject the Ground Station drive, then open Settings → Update Firmware → Radio Receivers on the Ground Station and select this file. Both radios are updated there; check the result on its screen. Firmware has not been installed by Configurator.",
+                    "Copied {} to telemetry_firmware. Safely eject the drive and keep the Ground Station powered. On the Ground Station, open Settings → System → Update Firmware → Radio Receivers, select the file, and check the result for both radios.",
                     job.asset.name
                 ), false);
                 Ok(())
@@ -782,10 +775,10 @@ impl FirmwareManager {
                 state.stage = stage.into();
                 state.progress = Some(progress);
                 state.message = match stage {
-                    "erasing" => "Erasing Vega application sectors. Do not disconnect or reset it.",
-                    "programming" => "Writing Vega firmware. Do not disconnect or reset it.",
-                    "verifying" => "Reading back Vega firmware and verifying every byte…",
-                    _ => "Image verification passed; starting the verified application…",
+                    "erasing" => "Erasing Vega firmware…",
+                    "programming" => "Writing Vega firmware…",
+                    "verifying" => "Verifying Vega firmware…",
+                    _ => "Starting Vega…",
                 }
                 .into();
             }
@@ -815,7 +808,7 @@ impl FirmwareManager {
     async fn reconnect_vega(&self, job: &mut Job) -> Result<(), HostError> {
         self.stage(
             "reconnecting",
-            "Waiting for Vega and checking its running firmware version…",
+            "Waiting for Vega to report its firmware version…",
             false,
         );
         let original = job.device.port.as_ref().unwrap();
@@ -901,7 +894,7 @@ impl FirmwareManager {
         job.device.mode = "recovery".into();
         self.stage(
             "copying",
-            "Copying and flushing NEW.UF2. Keep Ground Station connected.",
+            "Copying Ground Station firmware…",
             false,
         );
         hardware::copy_uf2(&drive, bytes).await?;
@@ -914,7 +907,7 @@ impl FirmwareManager {
     async fn reconnect_gs(&self, job: &mut Job) -> Result<(), HostError> {
         self.stage(
             "reconnecting",
-            "Waiting for Ground Station to restart and expose its refreshed version.json…",
+            "Waiting for Ground Station to report its firmware version…",
             false,
         );
         let deadline = Instant::now() + Duration::from_secs(45);
@@ -966,7 +959,7 @@ impl FirmwareManager {
             if Instant::now() >= deadline {
                 return Err(HostError::new(
                     "firmware_reconnect",
-                    "Ground Station did not expose a refreshed version.json. Mount its USB drive and retry the connection check; installation is not verified.",
+                    "Could not read the Ground Station firmware version after restart. Mount its USB drive and select Check version again. Installation is not verified.",
                 ));
             }
             sleep(Duration::from_millis(500)).await;
@@ -985,10 +978,7 @@ impl FirmwareManager {
         if let Some(device) = state.devices.iter_mut().find(|d| d.id == job.device.id) {
             *device = job.device.clone();
         }
-        state.message = format!(
-            "Firmware {} is running and verified by the device.",
-            job.asset.version
-        );
+        state.message = format!("Firmware {} installed and verified.", job.asset.version);
     }
 }
 

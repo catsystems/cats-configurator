@@ -19,8 +19,8 @@
           </v-icon>
         </template>
         <span
-          >Flight Computer natively uses metric units; Imperial values will be
-          converted to the nearest metric integer.</span
+          >Vega stores settings in metric units. Imperial settings are rounded
+          to the nearest whole metric unit when saved.</span
         >
       </v-tooltip>
     </v-row>

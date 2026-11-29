@@ -322,8 +322,9 @@ describe("renderer state components", () => {
       global: { plugins: [pinia, vuetify] },
     });
     const input = wrapper.get("input");
-    expect(input.attributes("placeholder")).toContain("Up: previous");
-    expect(input.attributes("placeholder")).toContain("Ctrl+R: history");
+    expect(input.attributes("placeholder")).toBe(
+      "Write your command here (↑: previous, Ctrl+R: history)",
+    );
 
     await input.setValue("status");
     await input.trigger("keydown", { key: "Enter" });
@@ -534,9 +535,7 @@ describe("renderer state components", () => {
       expect(window.cats.profiles.current).toHaveBeenCalled(),
     );
     await nextTick();
-    expect(wrapper.text()).toContain(
-      "Showing 1 board setting read from the connected board",
-    );
+    expect(wrapper.text()).toContain("Current board value");
     expect(wrapper.text()).toContain("200 m");
 
     await wrapper.vm.openProfile();
@@ -613,9 +612,7 @@ describe("renderer state components", () => {
     });
     await nextTick();
     expect(window.cats.profiles.current).toHaveBeenCalledTimes(4);
-    expect(cachedWrapper.text()).toContain(
-      "Showing 1 board setting read from the connected board",
-    );
+    expect(cachedWrapper.text()).toContain("Current board value");
     cachedWrapper.unmount();
   });
 

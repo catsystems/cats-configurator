@@ -23,7 +23,7 @@
       ref="commandInput"
       v-model="cmd"
       class="cli-input"
-      placeholder="Write your command here (Up: previous, Ctrl+R: history)"
+      placeholder="Write your command here (↑: previous, Ctrl+R: history)"
       append-icon="mdi-keyboard-return"
       variant="solo"
       density="compact"
@@ -64,9 +64,7 @@
             </v-list-item-title>
           </v-list-item>
         </v-list>
-        <v-card-text v-else>
-          No commands in this connected session yet.
-        </v-card-text>
+        <v-card-text v-else> No commands yet. </v-card-text>
         <v-card-actions>
           <v-spacer />
           <v-btn variant="text" @click="closeHistory">Close</v-btn>

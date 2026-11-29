@@ -130,13 +130,16 @@ describe("Configurator desktop without a board", () => {
 
     await openPage("/firmware");
     assert.equal(await toggle.getAttribute("aria-expanded"), "false");
-    await $("button=Radio firmware installation guide").click();
+    await $("button=Radio update guide").click();
     await $("#radio-guide-title").waitForDisplayed();
     const dialog = await $("[role=dialog]");
     await dialog.$("button=Close guide").click();
     await $("#radio-guide-title").waitForDisplayed({ reverse: true });
     assert.equal(await $("button=Update Ground Station").isEnabled(), false);
-    assert.equal(await $("button=Prepare radio firmware").isEnabled(), false);
+    assert.equal(
+      await $("button=Copy radio firmware to USB").isEnabled(),
+      false,
+    );
 
     await browser.setWindowRect(null, null, 1200, 760);
     await toggle.waitForExist({

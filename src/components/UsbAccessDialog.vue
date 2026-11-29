@@ -17,17 +17,12 @@
           type="success"
           role="status"
         >
-          The rule is installed. Unplug and reconnect your CATS devices to apply
-          it.
+          USB access enabled. Unplug and reconnect your devices.
         </v-alert>
         <template v-else>
           <p>
-            Install a Linux device rule so Configurator can connect to Vega and
-            access the Ground Station update interface.
-          </p>
-          <p class="mt-3">
-            Your system will ask for administrator approval once for this
-            computer.
+            Enable USB access for Vega and Ground Station updates. This requires
+            administrator approval once.
           </p>
           <v-alert
             v-if="error"

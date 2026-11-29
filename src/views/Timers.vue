@@ -62,9 +62,9 @@
                         (v) =>
                           (v >= data[`${key}_duration`].allowedRange[0] &&
                             v <= data[`${key}_duration`].allowedRange[1]) ||
-                          `Value should be from ${data[
+                          `Enter a number from ${data[
                             `${key}_duration`
-                          ].allowedRange.join(' to ')}`,
+                          ].allowedRange.join(' to ')}.`,
                       ]"
                       type="number"
                       hide-details="auto"

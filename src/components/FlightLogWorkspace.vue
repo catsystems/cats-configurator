@@ -26,7 +26,7 @@
           </div>
         </v-card-title>
         <v-card-text>
-          <p class="onboard-status">{{ onboardStatus }}</p>
+          <p v-if="onboardStatus" class="onboard-status">{{ onboardStatus }}</p>
           <v-list v-if="onboardLogs.length" lines="two">
             <v-list-item
               v-for="log in onboardLogs"
@@ -150,8 +150,8 @@
       <v-card-text>
         <p>{{ handoffState.message }}</p>
         <p class="text-body-2 text-medium-emphasis mt-3">
-          Your browser may ask for local-network access. The log stays on this
-          computer unless you explicitly save or share it in CATS Flights.
+          Allow local network access if prompted. The log stays on this computer
+          unless you save or share it in Flights.
         </p>
       </v-card-text>
       <v-card-actions class="justify-end">
@@ -228,7 +228,7 @@ export default {
       }),
     );
     const current = await window.cats.flightLog.current();
-    if (current) await this.setSession(current, false);
+    if (current) await this.setSession(current);
     if (this.active) await this.discoverOnboard();
   },
   beforeUnmount() {
@@ -237,11 +237,10 @@ export default {
   },
   methods: {
     ...mapActions(useAppStore, ["showSuccessSnackbar", "showErrorSnackbar"]),
-    async setSession(session, announce = true) {
+    async setSession(session) {
       this.session = session;
       this.flightLog = session.flightLog;
       this.errorString = "";
-      if (announce) this.showSuccessSnackbar("Flight log loaded successfully!");
       await this.$nextTick();
       await this.renderPlots();
     },
@@ -311,16 +310,14 @@ export default {
         cancelled: "CATS drive selection was cancelled.",
         multiple:
           "More than one CATS drive was found. Choose the correct drive.",
-        "not-found":
-          "No mounted CATS drive was found. Connect the Vega or choose its drive.",
+        "not-found": "Connect Vega or choose its drive.",
         ready: this.onboardLogs.length
           ? `${this.onboardLogs.length} onboard flight log${this.onboardLogs.length === 1 ? "" : "s"} available.`
-          : "The mounted CATS drive contains no flight logs.",
+          : "No flight logs on this drive.",
         unavailable:
           "The CATS drive is no longer available. Reconnect it and refresh.",
       };
-      this.onboardStatus =
-        messages[result.status] ?? "CATS drive status updated.";
+      this.onboardStatus = messages[result.status] ?? "";
     },
     async viewOnboard(log) {
       this.busyLogId = log.id;
@@ -335,10 +332,7 @@ export default {
     async openOnboardInFlights(log) {
       this.busyLogId = log.id;
       try {
-        await this.setSession(
-          await window.cats.flightLog.openOnboard(log.id),
-          false,
-        );
+        await this.setSession(await window.cats.flightLog.openOnboard(log.id));
         await this.openCurrentInFlights();
       } catch (error) {
         this.showErrorSnackbar(error.message);
@@ -349,10 +343,7 @@ export default {
     async saveOnboard(log) {
       this.busyLogId = log.id;
       try {
-        await this.setSession(
-          await window.cats.flightLog.openOnboard(log.id),
-          false,
-        );
+        await this.setSession(await window.cats.flightLog.openOnboard(log.id));
         await this.saveCurrent();
       } catch (error) {
         this.showErrorSnackbar(error.message);

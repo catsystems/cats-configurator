@@ -18,7 +18,7 @@
       type="info"
       class="mx-2 mt-2 text-caption"
     >
-      Plug in CATS board and connect to activate this area.
+      Connect a Vega to use board tools.
     </v-alert>
     <v-alert
       v-if="changedTab"

@@ -10,18 +10,15 @@
     App version: {{ appVersion }}
   </button>
   <v-dialog v-model="dialog" max-width="560" :persistent="installing">
-    <v-card title="Configurator update">
+    <v-card :title="`Configurator ${update?.version} available`">
       <v-card-text>
-        <p>CATS Configurator {{ update?.version }} is available.</p>
         <p v-if="!update?.canInstall" class="mt-3">
           Download the new package and install it with your package manager.
         </p>
         <p v-else-if="blocked" class="mt-3">{{ blocked }}</p>
         <p v-else-if="active" class="mt-3">
-          Configurator will disconnect the device and restart after
-          installation.
+          The board will disconnect before the update starts.
         </p>
-        <p v-else class="mt-3">Configurator will restart after installation.</p>
         <v-progress-linear
           v-if="installing"
           :model-value="progress ?? 0"
@@ -43,7 +40,7 @@
           :disabled="installing || (!!update?.canInstall && !!blocked)"
           @click="install"
         >
-          {{ update?.canInstall ? "Install and restart" : "Download update" }}
+          {{ update?.canInstall ? "Install and restart" : "Open downloads" }}
         </v-btn>
       </v-card-actions>
     </v-card>

@@ -17,17 +17,18 @@ const groundStation = {
 };
 const radios = {
   target: "telemetry",
-  button: "Prepare radio firmware",
-  submit: "Prepare file",
+  button: "Copy radio firmware to USB",
+  submit: "Copy file",
   result: "prepared",
 };
+const radioMenu = "Settings → System → Update Firmware → Radio Receivers";
 const installVersion = process.env.CATS_DESKTOP_TEST_INSTALL_VERSION;
 const prepareVersion = process.env.CATS_DESKTOP_TEST_PREPARE_RADIO_VERSION;
 const recovery = process.env.CATS_DESKTOP_TEST_GS_RECOVERY === "1";
 
 async function discover() {
   const before = await hostCall("firmware", "current");
-  await $("button=Check devices & releases").click();
+  await $("button=Check for updates").click();
   return waitForFirmwareResult(before.revision);
 }
 
@@ -78,7 +79,9 @@ async function checkConfirmation(snapshot, operation, requestedVersion) {
   await button.click();
   const dialog = await $("[role=dialog]");
   await dialog.waitForDisplayed();
-  assert.ok((await dialog.getText()).includes(version));
+  const confirmation = await dialog.getText();
+  assert.ok(confirmation.includes(version));
+  if (operation === radios) assert.ok(confirmation.includes(radioMenu));
   const submit = await dialog.$(`button=${operation.submit}`);
   assert.equal(await submit.isEnabled(), false);
   if (!requestedVersion) {
@@ -100,6 +103,7 @@ async function checkConfirmation(snapshot, operation, requestedVersion) {
     assert.equal(deviceFor(result, operation.target).version, requestedVersion);
   } else {
     assert.match(result.message, /telemetry_firmware/);
+    assert.ok(result.message.includes(radioMenu));
   }
 }
 

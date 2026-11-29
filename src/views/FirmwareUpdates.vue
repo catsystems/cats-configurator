@@ -1,15 +1,10 @@
 <template>
   <v-container class="firmware-page pa-6">
     <div class="d-flex align-center flex-wrap ga-4 mb-6">
-      <div>
-        <h1 class="text-h4 mb-2">Firmware Updates</h1>
-        <p class="text-medium-emphasis">
-          Official stable firmware for your CATS devices.
-        </p>
-      </div>
+      <h1 class="text-h4">Firmware Updates</h1>
       <v-spacer />
       <v-btn color="primary" :disabled="busy || !!changedTab" @click="check"
-        >Check devices &amp; releases</v-btn
+        >Check for updates</v-btn
       >
     </div>
 
@@ -18,22 +13,23 @@
       firmware.</v-alert
     >
     <v-alert
-      v-if="error"
+      v-if="localError"
       type="error"
       variant="tonal"
       class="mb-4"
       role="alert"
-      >{{ error }}</v-alert
+      >{{ localError }}</v-alert
     >
 
     <v-card
       v-if="showStatus"
+      :color="snapshot.stage === 'failed' ? 'error' : undefined"
       variant="tonal"
       class="pa-4 mb-6"
       aria-live="polite"
     >
-      <div class="d-flex align-center ga-3">
-        <strong>{{ stageLabel }}</strong>
+      <div class="d-flex align-center flex-wrap ga-3">
+        <strong>{{ statusTitle }}</strong>
         <v-spacer />
         <v-btn v-if="snapshot.cancellable" variant="text" @click="cancel"
           >Cancel</v-btn
@@ -45,22 +41,25 @@
           @click="retry"
           >{{
             snapshot.retryConnectionOnly
-              ? "Retry connection check"
-              : "Retry validated update"
+              ? "Check version again"
+              : "Retry update"
           }}</v-btn
         >
       </div>
-      <p class="mt-2">{{ snapshot.message }}</p>
+      <template v-if="snapshot.stage === 'failed'">
+        <p class="mt-2" role="alert">{{ snapshot.error?.message }}</p>
+        <p v-if="snapshot.message" class="mt-2">{{ snapshot.message }}</p>
+      </template>
+      <p v-else-if="snapshot.stage === 'prepared'" class="mt-2">
+        {{ snapshot.message }}
+      </p>
       <v-btn
         v-if="snapshot.stage === 'prepared'"
         class="mt-4"
         color="primary"
         @click="radioGuideOpen = true"
-        >Show installation guide</v-btn
+        >Radio update guide</v-btn
       >
-      <p v-if="snapshot.failedStage" class="text-caption mt-2">
-        Failed stage: {{ snapshot.failedStage }}
-      </p>
       <v-progress-linear
         v-if="busy"
         class="mt-4"
@@ -69,8 +68,8 @@
         :indeterminate="snapshot.progress == null"
       />
       <p v-if="busy && !snapshot.cancellable" class="text-caption mt-3">
-        Do not disconnect or reset the device. Closing Configurator is blocked
-        until this operation finishes.
+        Keep USB connected and let the device restart on its own. Configurator
+        will stay open until this step finishes.
       </p>
     </v-card>
 
@@ -78,8 +77,12 @@
       <v-col v-for="target in targets" :key="target.id" cols="12" lg="6">
         <v-card class="pa-5 h-100" variant="outlined">
           <h2 class="text-h5 mb-2">{{ target.name }}</h2>
-          <p class="text-body-2 text-medium-emphasis mb-5">
-            {{ target.description }}
+          <p
+            v-if="target.id === 'telemetry'"
+            class="text-body-2 text-medium-emphasis mb-5"
+          >
+            Copy the firmware to the Ground Station’s USB drive, then install it
+            on the Ground Station.
           </p>
           <v-alert
             v-if="target.id === 'telemetry' && radioNeedsCompatibilityWarning"
@@ -87,18 +90,21 @@
             variant="tonal"
             class="mb-4"
           >
-            Ground Station radio-receiver updates require telemetry firmware
-            1.2.0 or newer. If either receiver is on 1.1.3 or earlier, read the
-            installation guide before continuing.
+            Both radios need firmware 1.2.0 or later to update from the Ground
+            Station. See the guide if either version is older or unknown.
           </v-alert>
           <v-select
             v-model="selected[target.id]"
             :items="devices(target.id)"
             item-title="label"
             item-value="id"
-            label="Detected device"
+            label="Device"
             :disabled="busy"
-            no-data-text="No compatible device detected"
+            :no-data-text="
+              snapshot?.releasesChecked
+                ? target.emptyDevices
+                : 'Check for updates to detect devices'
+            "
             variant="outlined"
             density="compact"
           />
@@ -113,40 +119,21 @@
             <dd v-if="target.id === 'telemetry'">
               {{ device(target.id)?.telemetryVersions?.[0] ?? "Unknown" }} /
               {{ device(target.id)?.telemetryVersions?.[1] ?? "Unknown" }}
-              (from version.json)
+              <span v-if="device(target.id)">· From USB drive</span>
             </dd>
             <dd v-else>
               {{ device(target.id)?.version ?? "Unknown"
               }}<span
-                v-if="device(target.id)?.versionSource === 'version-json'"
-              >
-                (from version.json)</span
-              ><span
                 v-if="device(target.id)?.versionSource === 'file-unverified'"
               >
-                (file, unverified)</span
-              >
-              <span
-                v-else-if="
-                  device(target.id)?.version &&
-                  device(target.id)?.versionSource === 'serial'
-                "
-              >
-                (serial)</span
-              >
+                (unverified)
+              </span>
             </dd>
             <dt>Available version</dt>
-            <dd>{{ asset(target.id)?.version ?? "Unavailable" }}</dd>
+            <dd>{{ asset(target.id)?.version ?? releaseStatus }}</dd>
           </dl>
           <p v-if="device(target.id)?.notice" class="text-body-2 mb-4">
             {{ device(target.id).notice }}
-          </p>
-          <p
-            v-if="!asset(target.id)"
-            class="text-body-2 text-medium-emphasis mb-4"
-          >
-            No eligible versioned asset was found. Legacy filenames are not used
-            for automatic updates.
           </p>
           <v-btn
             color="primary"
@@ -154,7 +141,7 @@
             @click="confirm(target.id)"
             >{{
               target.id === "telemetry"
-                ? "Prepare radio firmware"
+                ? "Copy radio firmware to USB"
                 : `Update ${target.name}`
             }}</v-btn
           >
@@ -164,7 +151,7 @@
             variant="text"
             prepend-icon="mdi-help-circle-outline"
             @click="radioGuideOpen = true"
-            >Radio firmware installation guide</v-btn
+            >Radio update guide</v-btn
           >
           <v-expansion-panels
             v-if="asset(target.id)"
@@ -227,14 +214,14 @@
           <v-checkbox
             v-if="sameVersion"
             v-model="reinstallConfirmed"
-            label="I want to reinstall the same firmware version."
+            label="Reinstall this version."
             hide-details
             class="mb-3"
           />
           <v-checkbox
             v-if="unknownVersion"
             v-model="unknownConfirmed"
-            label="The installed version is unknown or unverified. I want to continue without a verified installed version."
+            label="Continue without a verified installed version."
             hide-details
             class="mb-3"
           />
@@ -256,7 +243,7 @@
         <v-card-actions class="justify-end flex-wrap ga-3 px-5 pb-5">
           <v-btn variant="text" @click="dialog = false">Back</v-btn
           ><v-btn color="primary" :disabled="!confirmed" @click="start">{{
-            confirmTarget === "telemetry" ? "Prepare file" : "Start update"
+            confirmTarget === "telemetry" ? "Copy file" : "Start update"
           }}</v-btn>
         </v-card-actions>
       </v-card>
@@ -270,6 +257,21 @@ import { useAppStore } from "@/store";
 import ReleaseNotes from "@/components/ReleaseNotes.vue";
 import RadioUpdateGuide from "@/components/RadioUpdateGuide.vue";
 
+const failureTitles = {
+  checking: "Could not check for updates",
+  preparing: "Could not prepare the update",
+  downloading: "Could not download firmware",
+  validating: "Could not validate the download",
+  "awaiting-bootloader": "Could not enter recovery mode",
+  "opening-dfu": "Could not open Vega in recovery mode",
+  erasing: "Could not erase Vega firmware",
+  programming: "Could not write Vega firmware",
+  verifying: "Could not verify firmware",
+  copying: "Could not copy Ground Station firmware",
+  "staging-telemetry": "Could not copy radio firmware",
+  reconnecting: "Could not confirm the installed version",
+};
+
 export default {
   name: "FirmwareUpdates",
   components: { ReleaseNotes, RadioUpdateGuide },
@@ -278,18 +280,17 @@ export default {
       {
         id: "vega",
         name: "Vega",
-        description: "STM32 firmware · native USB DFU",
+        emptyDevices: "No Vega found",
       },
       {
         id: "ground-station",
         name: "Ground Station",
-        description: "ESP32-S2 firmware · updates through TinyUF2",
+        emptyDevices: "No Ground Station found",
       },
       {
         id: "telemetry",
         name: "Ground Station radios",
-        description:
-          "Prepare the official telemetry image on the Ground Station USB drive, then follow the installation guide to update both radios on the device. Connect its normal USB drive to detect version.json.",
+        emptyDevices: "No Ground Station USB drive found",
       },
     ],
     selected: {},
@@ -309,17 +310,24 @@ export default {
       busy: "firmwareBusy",
       changedTab: "changedTab",
     }),
-    error() {
-      return this.localError || this.snapshot?.error?.message;
-    },
     showStatus() {
       if (!this.snapshot || this.snapshot.stage === "idle") return false;
       return !(this.hideSuccessfulCheck && this.snapshot.stage === "succeeded");
     },
-    stageLabel() {
-      return this.snapshot?.stage
-        ?.replaceAll("-", " ")
-        .replace(/^./, (c) => c.toUpperCase());
+    statusTitle() {
+      if (this.snapshot.stage === "failed")
+        return (
+          failureTitles[this.snapshot.failedStage] ?? "Firmware update failed"
+        );
+      if (this.snapshot.stage === "prepared") return "Radio firmware copied";
+      return this.snapshot.message;
+    },
+    releaseStatus() {
+      if (this.snapshot?.stage === "checking") return "Checking…";
+      if (this.snapshot?.failedStage === "checking") return "Check failed";
+      return this.snapshot?.releasesChecked
+        ? "No release found"
+        : "Not checked";
     },
     radioNeedsCompatibilityWarning() {
       const versions = this.device("telemetry")?.telemetryVersions;
