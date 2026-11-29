@@ -18,7 +18,9 @@ This limits auto-connection to the selected Vega, opens configuration, events, p
 
 With one Vega and one Ground Station attached, append `--with-gs` to expose both devices to the picker test. Verify Vega is listed by default and the Ground Station stays out of the picker when **Show other serial ports** is enabled. Run `npm run test:desktop -- gs` with the same devices attached to verify discovery in Firmware Updates.
 
-For a requested physical Vega update, confirm the app's bench safety conditions and append `--install-version VERSION` to install the matching official release. The test checks the selected serial device, uses the Firmware Updates confirmation, and verifies the running version over serial after Vega restarts. Without that option, the test backs out of the confirmation.
+The default Vega desktop run reinstalls the offered firmware when it matches the running version. Confirm the app's bench safety conditions before running it. The test checks the selected serial device, uses the Firmware Updates confirmation, waits for application mode, and verifies the running version over serial after Vega restarts. Append `--install-version VERSION` to pin a requested release. Use `--dry-run` to stop the firmware test at confirmation. The configuration persistence check runs in both modes.
+
+If Vega's USB bootloader never appears, the update stops before writing. Reconnect the same board to a different USB port if available, then use **Retry update**. Configurator waits briefly for Vega in normal mode and checks the detected board before trying DFU again.
 
 ## Configuration persistence
 

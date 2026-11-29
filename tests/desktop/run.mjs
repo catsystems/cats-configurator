@@ -18,10 +18,12 @@ const options = {
     port: { type: "string" },
     log: { type: "string" },
     "with-gs": { type: "boolean" },
+    "dry-run": { type: "boolean" },
     "install-version": { type: "string" },
     "live-flights": { type: "boolean" },
   },
   gs: {
+    "dry-run": { type: "boolean" },
     "install-version": { type: "string" },
     "prepare-radio-version": { type: "string" },
     recovery: { type: "boolean" },
@@ -41,6 +43,12 @@ if (mode === "vega" && values["live-flights"] && !values.log) {
 }
 if (mode === "gs" && values.recovery && !values["install-version"]) {
   throw new Error("Recovery mode requires --install-version VERSION.");
+}
+if (
+  values["dry-run"] &&
+  (values["install-version"] || values["prepare-radio-version"])
+) {
+  throw new Error("--dry-run cannot be combined with firmware write options.");
 }
 let serialPort = values.port ?? "";
 if (serialPort && process.platform !== "win32") {
@@ -70,6 +78,12 @@ try {
           mode === "gs" ? "" : join(fixtureDirectory, "handoff-url"),
         CATS_DESKTOP_TEST_LIVE_FLIGHTS: values["live-flights"] ? "1" : "",
         CATS_DESKTOP_TEST_INSTALL_VERSION: values["install-version"] ?? "",
+        CATS_DESKTOP_TEST_REINSTALL_FIRMWARE:
+          mode !== "no-board" &&
+          !values["dry-run"] &&
+          !values["prepare-radio-version"]
+            ? "1"
+            : "",
         CATS_DESKTOP_TEST_GS_RECOVERY: values.recovery ? "1" : "",
         CATS_DESKTOP_TEST_PREPARE_RADIO_VERSION:
           values["prepare-radio-version"] ?? "",
