@@ -2,9 +2,9 @@
 
 Read the current checkout's `FIRMWARE-UPDATES.md` for the eligible official assets and recovery steps. Use a single identified test Ground Station and keep its normal USB volume mounted. Run `node skills/cats-configurator-test/scripts/check.mjs gs` to exercise the native `version.json` discovery three times without a firmware write.
 
-With the [desktop test build](desktop.md#native-webdriverio-suite), run `npm run test:desktop -- gs` for live discovery and release checks on Windows, Linux, or macOS. It opens the Ground Station application and radio confirmations and backs out before writing.
+With the [desktop test build](desktop.md#native-webdriverio-suite), run `npm run test:desktop -- gs` for live discovery and a full application firmware test on Windows, Linux, or macOS. Confirm the app's bench conditions first. The default run reinstalls the offered firmware when it matches the running version and verifies fresh version metadata after restart. Use `--dry-run` to stop at the firmware confirmation.
 
-When the requested test includes a firmware write on the identified bench unit and the app's safety conditions are met, run `npm run test:desktop -- gs --install-version VERSION` to install and verify the matching offered GS version. Run `npm run test:desktop -- gs --prepare-radio-version VERSION` to stage the matching offered receiver image. Verify the device's post-install checks below, including the physical receiver installation after staging.
+Run `npm run test:desktop -- gs --install-version VERSION` to pin a requested application firmware version. Use `--prepare-radio-version VERSION` for receiver staging and pair it with `--install-version VERSION` to also test application firmware. Verify the device's post-install checks below, including the physical receiver installation after staging.
 
 If the intended GS is already in TinyUF2 from its on-device recovery menu, append `--recovery` to the installation command and verify its recovery drive is mounted. The test checks the unique recovery target, the offered version, and fresh application and receiver metadata after restart.
 

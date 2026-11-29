@@ -8,6 +8,7 @@ const results = join(root, "test-results", "desktop");
 const binary =
   process.platform === "win32" ? "cats-configurator.exe" : "cats-configurator";
 const firmwareWrite =
+  process.env.CATS_DESKTOP_TEST_REINSTALL_FIRMWARE === "1" ||
   process.env.CATS_DESKTOP_TEST_INSTALL_VERSION ||
   process.env.CATS_DESKTOP_TEST_PREPARE_RADIO_VERSION;
 

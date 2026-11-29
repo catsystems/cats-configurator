@@ -6,6 +6,24 @@ import { remote } from "webdriverio";
 
 export const navigationToggle = "#navigation-toggle";
 
+export const installsFirmware = Boolean(
+  process.env.CATS_DESKTOP_TEST_INSTALL_VERSION ||
+  process.env.CATS_DESKTOP_TEST_REINSTALL_FIRMWARE === "1",
+);
+
+export function firmwareVersionToInstall(installed, offered) {
+  const requested = process.env.CATS_DESKTOP_TEST_INSTALL_VERSION;
+  if (requested) return requested;
+  if (!installsFirmware) return undefined;
+  assert.ok(offered, "No eligible firmware release is available for reinstall");
+  assert.equal(
+    installed?.split("+")[0],
+    offered,
+    "The default bench test reinstalls the running version. Use --install-version VERSION to test a different release.",
+  );
+  return offered;
+}
+
 export async function selectMainWindow() {
   // Selecting the only window avoids the service's optional multi-window IPC hook.
   let handles;

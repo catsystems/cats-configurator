@@ -263,6 +263,7 @@ const failureTitles = {
   downloading: "Could not download firmware",
   validating: "Could not validate the download",
   "awaiting-bootloader": "Could not enter recovery mode",
+  "waiting-for-vega": "Vega did not reconnect",
   "opening-dfu": "Could not open Vega in recovery mode",
   erasing: "Could not erase Vega firmware",
   programming: "Could not write Vega firmware",

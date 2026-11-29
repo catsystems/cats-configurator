@@ -115,6 +115,7 @@ struct Job {
     asset: Asset,
     request: StartRequest,
     dfu: Option<Dfu>,
+    vega_dfu_timed_out: bool,
     awaiting_reconnect: bool,
     before_ports: Vec<SerialPortSummary>,
 }
@@ -204,7 +205,7 @@ impl FirmwareManager {
                         state.stage = "verifying".into();
                     }
                     state.failed_stage = Some(state.stage.clone());
-                    state.message = recovery_message(&state.stage).into();
+                    state.message = recovery_message(&state.stage, error.code).into();
                     state.stage = "failed".into();
                     state.error = Some(error);
                     let job = self.job.lock().unwrap();
@@ -441,6 +442,7 @@ impl FirmwareManager {
             asset,
             request,
             dfu: None,
+            vega_dfu_timed_out: false,
             awaiting_reconnect: false,
             before_ports: Vec::new(),
         });
@@ -520,7 +522,14 @@ impl FirmwareManager {
             let original = job.device.port.as_ref().ok_or_else(|| {
                 HostError::new("firmware_device", "Application device identity is missing.")
             })?;
-            let port = unique_port(original)?;
+            let port = if job.vega_dfu_timed_out {
+                let port = self.wait_for_vega_application(original).await?;
+                job.vega_dfu_timed_out = false;
+                self.stage("preparing", "Preparing the firmware update…", true);
+                port
+            } else {
+                unique_port(original)?
+            };
             let installed = if job.device.target == Target::Vega {
                 if self.serial.connected_path().await.as_deref() != Some(&port.path) {
                     self.serial.connect_for_firmware(port.path.clone()).await?;
@@ -532,6 +541,7 @@ impl FirmwareManager {
                     .execute_for_firmware("status".into(), CommandOptions::default())
                     .await?;
                 safe_vega_status(&status)?;
+                job.device.label = format!("Vega ({})", port.path);
                 version
             } else {
                 hardware::read_gs_file().await?
@@ -572,6 +582,27 @@ impl FirmwareManager {
             version_policy(installed, &job.asset.version, &job.request)?;
         }
         self.download(&job.asset).await
+    }
+
+    async fn wait_for_vega_application(
+        &self,
+        original: &SerialPortSummary,
+    ) -> Result<SerialPortSummary, HostError> {
+        self.stage("waiting-for-vega", "Waiting for Vega to reconnect…", true);
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            self.check_cancelled()?;
+            if let Some(port) = matching_port(original, SerialManager::list()?)? {
+                return Ok(port);
+            }
+            if Instant::now() >= deadline {
+                return Err(HostError::new(
+                    "vega_retry_timeout",
+                    "Vega is still disconnected. No firmware was written.",
+                ));
+            }
+            sleep(Duration::from_millis(500)).await;
+        }
     }
 
     async fn download(&self, asset: &Asset) -> Result<Vec<u8>, HostError> {
@@ -754,9 +785,10 @@ impl FirmwareManager {
                     )?;
                 }
                 if Instant::now() >= deadline {
+                    job.vega_dfu_timed_out = true;
                     return Err(HostError::new(
                         "dfu_timeout",
-                        "Vega did not appear as one new DFU device. No firmware was written.",
+                        "Vega’s USB bootloader did not appear. No firmware was written.",
                     ));
                 }
                 sleep(Duration::from_millis(500)).await;
@@ -984,13 +1016,24 @@ fn cache_error(error: impl std::fmt::Display) -> HostError {
     HostError::new("firmware_cache", error.to_string())
 }
 fn unique_port(original: &SerialPortSummary) -> Result<SerialPortSummary, HostError> {
-    exactly_one(
-        SerialManager::list()?
-            .into_iter()
-            .filter(|p| hardware::same_port(original, p))
-            .collect(),
-        "The selected device is missing or its USB identity is ambiguous.",
-    )
+    matching_port(original, SerialManager::list()?)?
+        .ok_or_else(|| HostError::new("firmware_ambiguous", "The selected device is missing."))
+}
+fn matching_port(
+    original: &SerialPortSummary,
+    ports: Vec<SerialPortSummary>,
+) -> Result<Option<SerialPortSummary>, HostError> {
+    let mut matches = ports
+        .into_iter()
+        .filter(|port| hardware::same_port(original, port));
+    let port = matches.next();
+    if matches.next().is_some() {
+        return Err(HostError::new(
+            "firmware_ambiguous",
+            "More than one device matches the selected USB identity.",
+        ));
+    }
+    Ok(port)
 }
 fn exactly_one<T>(mut values: Vec<T>, message: &str) -> Result<T, HostError> {
     if values.len() == 1 {
@@ -1081,7 +1124,10 @@ fn verify_running_version(installed: Option<&str>, expected: &str) -> Result<(),
         ))
     }
 }
-fn recovery_message(stage: &str) -> &'static str {
+fn recovery_message(stage: &str, code: &str) -> &'static str {
+    if matches!(code, "dfu_timeout" | "vega_retry_timeout") {
+        return "Unplug Vega and reconnect the same board to a different USB port if available. Once Vega is back, select Retry update.";
+    }
     match stage {
         "staging-telemetry" => {
             "Telemetry preparation failed. Keep the Ground Station drive connected and retry. Do not select a partial file on the device."
@@ -1150,10 +1196,68 @@ mod tests {
             },
             request: request(),
             dfu: None,
+            vega_dfu_timed_out: false,
             awaiting_reconnect: false,
             before_ports: Vec::new(),
         }
     }
+    #[test]
+    fn matches_a_reconnected_port_and_rejects_ambiguous_matches() {
+        let original = SerialPortSummary {
+            path: "/dev/ttyACM0".into(),
+            vendor_id: Some("CAFE".into()),
+            product_id: Some("4003".into()),
+            serial_number: Some("vega-serial".into()),
+            location_id: None,
+            manufacturer: None,
+            friendly_name: None,
+        };
+        let moved = SerialPortSummary {
+            path: "/dev/ttyACM2".into(),
+            ..original.clone()
+        };
+        let other = SerialPortSummary {
+            serial_number: Some("other-serial".into()),
+            ..original.clone()
+        };
+        assert!(
+            matching_port(&original, vec![other.clone()])
+                .unwrap()
+                .is_none()
+        );
+        let reconnected = matching_port(&original, vec![other, moved.clone()])
+            .unwrap()
+            .unwrap();
+        assert_eq!(reconnected.path, moved.path);
+        assert!(
+            matching_port(&original, vec![original.clone(), moved])
+                .is_err_and(|error| error.code == "firmware_ambiguous")
+        );
+    }
+
+    #[test]
+    fn bootloader_timeout_keeps_retry_and_reconnect_guidance() {
+        let events = Arc::new(EventBus::default());
+        let manager = FirmwareManager::new(events.clone(), Arc::new(SerialManager::new(events)));
+        let mut job = recovery_job();
+        job.device.target = Target::Vega;
+        job.vega_dfu_timed_out = true;
+        *manager.job.lock().unwrap() = Some(job);
+        for (stage, code) in [
+            ("awaiting-bootloader", "dfu_timeout"),
+            ("waiting-for-vega", "vega_retry_timeout"),
+        ] {
+            manager.begin().unwrap();
+            manager.stage(stage, "test", stage == "waiting-for-vega");
+            manager.finish(Err(HostError::new(code, "No firmware was written.")));
+            let state = manager.current();
+            assert!(state.can_retry && !state.retry_connection_only);
+            assert!(!state.busy && !state.cancellable);
+            assert!(state.message.contains("different USB port"));
+            assert!(state.message.contains("Retry update"));
+        }
+    }
+
     #[tokio::test]
     async fn recovery_retry_retains_checked_version_json_approval() {
         let events = Arc::new(EventBus::default());

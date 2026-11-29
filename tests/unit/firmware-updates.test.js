@@ -1,6 +1,7 @@
 import { mount, flushPromises } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import App from "@/App.vue";
 import FirmwareUpdates from "@/views/FirmwareUpdates.vue";
 import AppBar from "@/components/AppBar.vue";
 import RadioUpdateGuide from "@/components/RadioUpdateGuide.vue";
@@ -357,6 +358,74 @@ describe("firmware updates", () => {
     window.cats.serial = { disconnect: vi.fn() };
     await AppBar.methods.disconnect.call(context);
     expect(window.cats.serial.disconnect).not.toHaveBeenCalled();
+  });
+  it("shows how to reconnect after a Vega DFU timeout and lets the retry wait for USB", async () => {
+    const wrapper = await render();
+    useAppStore().setFirmwareSnapshot({
+      ...snapshot(),
+      stage: "failed",
+      failedStage: "awaiting-bootloader",
+      canRetry: true,
+      message:
+        "Unplug Vega and reconnect the same board to a different USB port if available. Once Vega is back, select Retry update.",
+      error: {
+        code: "dfu_timeout",
+        message:
+          "Vega’s USB bootloader did not appear. No firmware was written.",
+      },
+    });
+    window.cats.firmware.retry.mockResolvedValue({
+      ...snapshot(),
+      stage: "waiting-for-vega",
+      busy: true,
+      cancellable: true,
+      message: "Waiting for Vega to reconnect…",
+    });
+    await flushPromises();
+    expect(wrapper.text()).toContain("No firmware was written.");
+    expect(wrapper.text()).toContain("different USB port");
+    const retry = wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Retry update");
+    await retry.trigger("click");
+    await flushPromises();
+    expect(window.cats.firmware.retry).toHaveBeenCalledOnce();
+    expect(wrapper.text()).toContain("Waiting for Vega to reconnect…");
+    expect(wrapper.text()).toContain("Cancel");
+    wrapper.unmount();
+  });
+  it("keeps the firmware recovery page open when Vega reconnects", () => {
+    const listen = () => () => {};
+    const onActive = vi.fn(listen);
+    Object.assign(window.cats, {
+      app: { onAlert: listen, usbAccessStatus: async () => null },
+      board: {
+        onActive,
+        onStaticData: listen,
+        onConfig: listen,
+        onConfigSaved: listen,
+      },
+    });
+    window.cats.firmware.onState = listen;
+    const context = {
+      $route: { path: "/", name: "Home" },
+      $router: { push: vi.fn() },
+      active: false,
+      firmware: { canRetry: true },
+      firmwareBusy: false,
+      subscriptions: [],
+      setActiveState: vi.fn(),
+      setFirmwareSnapshot: vi.fn(),
+    };
+    App.mounted.call(context);
+    context.$route = { path: "/firmware", name: "Firmware Updates" };
+    const [connected] = onActive.mock.calls[0];
+    connected(true);
+    expect(context.setActiveState).toHaveBeenCalledWith(true);
+    expect(context.$router.push).not.toHaveBeenCalled();
+    context.firmware.canRetry = false;
+    connected(true);
+    expect(context.$router.push).toHaveBeenCalledWith("/config");
   });
   it("labels a post-write retry as a connection check", async () => {
     const wrapper = await render();

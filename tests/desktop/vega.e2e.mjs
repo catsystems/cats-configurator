@@ -10,13 +10,14 @@ import {
 } from "../../src/modules/vega-autodetect.js";
 import {
   checkHandoff,
+  firmwareVersionToInstall,
   hostCall,
+  installsFirmware,
   openPage,
   selectMainWindow,
   waitForFirmwareResult,
 } from "./support.mjs";
 
-const installVersion = process.env.CATS_DESKTOP_TEST_INSTALL_VERSION;
 let vegaPath = process.env.CATS_DESKTOP_TEST_VEGA_PORT;
 const recordingRateKey = "rec_speed";
 
@@ -204,7 +205,7 @@ describe("Configurator desktop with the test Vega", () => {
   });
 
   it(
-    installVersion
+    installsFirmware
       ? "installs and verifies Vega firmware"
       : "opens Vega's firmware update confirmation with its safety check",
     async () => {
@@ -225,6 +226,10 @@ describe("Configurator desktop with the test Vega", () => {
         ({ target }) => target === "vega",
       );
       console.log(`Vega ${vega.version}; offered ${release.version}`);
+      const installVersion = firmwareVersionToInstall(
+        vega.version,
+        release.version,
+      );
       if (installVersion) {
         assert.equal(
           release.version,
@@ -249,6 +254,11 @@ describe("Configurator desktop with the test Vega", () => {
         return;
       }
 
+      const port = (await hostCall("serial", "list")).find(
+        ({ path }) => path === vegaPath,
+      );
+      assert.ok(isVegaSerialPort(port), "The selected port must be a Vega");
+      const identity = getSerialPortIdentity(port);
       for (const label of await dialog.$$(".v-checkbox label"))
         await label.click();
       assert.equal(await submit.isEnabled(), true);
@@ -266,6 +276,8 @@ describe("Configurator desktop with the test Vega", () => {
       const verified = result.devices.find(({ id }) => id === vega.id);
       assert.equal(verified.version, installVersion);
       assert.equal(verified.versionSource, "serial");
+      assert.equal(verified.mode, "application");
+      await reconnectVega(identity);
       console.log(`Vega reconnected and verified ${verified.version}`);
     },
   );

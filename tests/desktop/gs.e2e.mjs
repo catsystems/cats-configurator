@@ -3,7 +3,9 @@
 import assert from "node:assert/strict";
 import { $ } from "@wdio/globals";
 import {
+  firmwareVersionToInstall,
   hostCall,
+  installsFirmware,
   openPage,
   selectMainWindow,
   waitForFirmwareResult,
@@ -22,14 +24,19 @@ const radios = {
   result: "prepared",
 };
 const radioMenu = "Settings → System → Update Firmware → Radio Receivers";
-const installVersion = process.env.CATS_DESKTOP_TEST_INSTALL_VERSION;
 const prepareVersion = process.env.CATS_DESKTOP_TEST_PREPARE_RADIO_VERSION;
 const recovery = process.env.CATS_DESKTOP_TEST_GS_RECOVERY === "1";
 
 async function discover() {
   const before = await hostCall("firmware", "current");
   await $("button=Check for updates").click();
-  return waitForFirmwareResult(before.revision);
+  const snapshot = await waitForFirmwareResult(before.revision);
+  assert.equal(
+    snapshot.stage,
+    "succeeded",
+    snapshot.error?.message ?? snapshot.message,
+  );
+  return snapshot;
 }
 
 function deviceFor(snapshot, target) {
@@ -100,7 +107,11 @@ async function checkConfirmation(snapshot, operation, requestedVersion) {
     result.error?.message ?? result.message,
   );
   if (operation === groundStation) {
-    assert.equal(deviceFor(result, operation.target).version, requestedVersion);
+    const verified = deviceFor(result, operation.target);
+    assert.equal(verified.version, requestedVersion);
+    assert.equal(verified.versionSource, "version-json");
+    assert.equal(verified.mode, "application");
+    console.log(`Ground Station restarted and verified ${verified.version}`);
   } else {
     assert.match(result.message, /telemetry_firmware/);
     assert.ok(result.message.includes(radioMenu));
@@ -110,7 +121,6 @@ async function checkConfirmation(snapshot, operation, requestedVersion) {
 describe("Configurator desktop with the test Ground Station", () => {
   before(selectMainWindow);
   let discovered;
-  let installed = false;
 
   it("identifies the Ground Station and reports eligible releases", async () => {
     await $("footer").waitForDisplayed();
@@ -122,11 +132,6 @@ describe("Configurator desktop with the test Ground Station", () => {
     } else {
       checkApplicationMetadata(snapshot);
     }
-    assert.equal(
-      snapshot.stage,
-      "succeeded",
-      snapshot.error?.message ?? snapshot.message,
-    );
     for (const { target } of [groundStation, radios]) {
       const version = snapshot.available.find(
         (asset) => asset.target === target,
@@ -136,28 +141,39 @@ describe("Configurator desktop with the test Ground Station", () => {
     discovered = snapshot;
   });
 
-  it("shows the application update confirmation and its safety gate", async () => {
-    assert.ok(
-      discovered,
-      "Ground Station discovery must pass before an update",
-    );
-    await checkConfirmation(discovered, groundStation, installVersion);
-    installed = Boolean(installVersion);
-  });
+  it(
+    installsFirmware
+      ? "installs Ground Station firmware and verifies it after restart"
+      : "shows the application update confirmation and its safety gate",
+    async () => {
+      assert.ok(
+        discovered,
+        "Ground Station discovery must pass before an update",
+      );
+      const offered = discovered.available.find(
+        ({ target }) => target === groundStation.target,
+      )?.version;
+      const installVersion = firmwareVersionToInstall(
+        deviceFor(discovered, groundStation.target).version,
+        offered,
+      );
+      await checkConfirmation(discovered, groundStation, installVersion);
+      if (installVersion) {
+        discovered = await discover();
+        checkApplicationMetadata(discovered);
+        assert.equal(
+          deviceFor(discovered, groundStation.target).version,
+          installVersion,
+        );
+      }
+    },
+  );
 
   it("shows radio preparation separately from receiver installation", async () => {
     assert.ok(
       discovered,
       "Ground Station discovery must pass before radio preparation",
     );
-    if (installVersion) {
-      assert.ok(
-        installed,
-        "The requested Ground Station update must pass before radio preparation",
-      );
-    }
-    const snapshot = installVersion ? await discover() : discovered;
-    if (installVersion) checkApplicationMetadata(snapshot);
-    await checkConfirmation(snapshot, radios, prepareVersion);
+    await checkConfirmation(discovered, radios, prepareVersion);
   });
 });

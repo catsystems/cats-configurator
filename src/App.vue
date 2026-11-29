@@ -92,7 +92,10 @@ export default {
         this.setActiveState(value);
         if (this.firmwareBusy) return;
         if (value && !wasActive) {
-          if (this.$route.name !== "Config") this.$router.push("/config");
+          const showingRecovery =
+            this.$route.name === "Firmware Updates" && this.firmware?.canRetry;
+          if (this.$route.name !== "Config" && !showingRecovery)
+            this.$router.push("/config");
         } else if (!value && wasActive) {
           this.setChangedTab(null);
           void window.cats.flightLog.clearOnboard();
@@ -129,7 +132,7 @@ export default {
     this.subscriptions.forEach((unsubscribe) => unsubscribe());
   },
   computed: {
-    ...mapState(useAppStore, ["active", "firmwareBusy"]),
+    ...mapState(useAppStore, ["active", "firmware", "firmwareBusy"]),
   },
   methods: {
     openUsbAccess() {
