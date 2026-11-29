@@ -206,7 +206,7 @@ impl HandoffManager {
                         break;
                     }
                     _ = &mut timeout => {
-                        publish(&task_events, id, "expired", "The browser handoff expired. Try Open in Flights again or save the log manually.");
+                        publish(&task_events, id, "expired", "Flights didn’t receive the log in time. Try Open in Flights again or choose Save and open manually.");
                         break;
                     }
                     accepted = listener.accept() => {
@@ -220,7 +220,7 @@ impl HandoffManager {
                                 break;
                             }
                             _ = &mut timeout => {
-                                publish(&task_events, id, "expired", "The browser handoff expired. Try Open in Flights again or save the log manually.");
+                                publish(&task_events, id, "expired", "Flights didn’t receive the log in time. Try Open in Flights again or choose Save and open manually.");
                                 break;
                             }
                             handled = handle_connection(stream, &expected_path, &session, &mut consumed, &task_events, id) => {

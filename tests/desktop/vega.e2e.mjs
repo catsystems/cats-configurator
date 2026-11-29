@@ -209,7 +209,7 @@ describe("Configurator desktop with the test Vega", () => {
       : "opens Vega's firmware update confirmation with its safety check",
     async () => {
       await openPage("/firmware");
-      await $("button=Check devices & releases").click();
+      await $("button=Check for updates").click();
       const update = await $("button=Update Vega");
       await update.waitForEnabled({ timeout: 45_000 });
       const snapshot = await hostCall("firmware", "current");

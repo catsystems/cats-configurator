@@ -37,9 +37,9 @@
                         (v) =>
                           (v >= displayData[key].allowedRange[0] &&
                             v <= displayData[key].allowedRange[1]) ||
-                          `Value should be from ${displayData[
+                          `Enter a number from ${displayData[
                             key
-                          ].allowedRange.join(' to ')}`,
+                          ].allowedRange.join(' to ')}.`,
                       ]"
                       :hint="displayData[key].allowedRange.join(' to ')"
                       type="number"
@@ -60,11 +60,11 @@
                             v.length < displayData[key].allowedRange[0] ||
                             v.length > displayData[key].allowedRange[1]
                           ) {
-                            return `String must have length between ${displayData[
-                              key
-                            ].allowedRange.join(' and ')}`;
+                            return `Use ${displayData[key].allowedRange.join(
+                              ' to ',
+                            )} characters.`;
                           } else if (v.match(/^[_a-z0-9]+$/i) === null) {
-                            return `String may only contain alphanumeric characters`;
+                            return `Use letters, numbers, or underscores.`;
                           }
                           return true;
                         },
@@ -165,9 +165,9 @@
                           (v) =>
                             (v >= displayData[key].allowedRange[0] &&
                               v <= displayData[key].allowedRange[1]) ||
-                            `Value should be from ${displayData[
+                            `Enter a number from ${displayData[
                               key
-                            ].allowedRange.join(' to ')}`,
+                            ].allowedRange.join(' to ')}.`,
                         ]"
                         :hint="displayData[key].allowedRange.join(' to ')"
                         type="number"
@@ -188,11 +188,11 @@
                               v.length < displayData[key].allowedRange[0] ||
                               v.length > displayData[key].allowedRange[1]
                             ) {
-                              return `String must have length between ${displayData[
-                                key
-                              ].allowedRange.join(' and ')}`;
+                              return `Use ${displayData[key].allowedRange.join(
+                                ' to ',
+                              )} characters.`;
                             } else if (v.match(/^[_a-z0-9]+$/i) === null) {
-                              return `String may only contain alphanumeric characters`;
+                              return `Use letters, numbers, or underscores.`;
                             }
                             return true;
                           },
@@ -260,9 +260,9 @@
                           (v) =>
                             (v >= displayData[key].allowedRange[0] &&
                               v <= displayData[key].allowedRange[1]) ||
-                            `Value should be from ${displayData[
+                            `Enter a number from ${displayData[
                               key
-                            ].allowedRange.join(' to ')}`,
+                            ].allowedRange.join(' to ')}.`,
                         ]"
                         :hint="displayData[key].allowedRange.join(' to ')"
                         type="number"
@@ -283,11 +283,11 @@
                               v.length < displayData[key].allowedRange[0] ||
                               v.length > displayData[key].allowedRange[1]
                             ) {
-                              return `String must have length between ${displayData[
-                                key
-                              ].allowedRange.join(' and ')}`;
+                              return `Use ${displayData[key].allowedRange.join(
+                                ' to ',
+                              )} characters.`;
                             } else if (v.match(/^[_a-z0-9]+$/i) === null) {
-                              return `String may only contain alphanumeric characters`;
+                              return `Use letters, numbers, or underscores.`;
                             }
                             return true;
                           },
@@ -528,7 +528,7 @@ export default {
     },
     async resetConfig() {
       const confirmed = window.confirm(
-        "Configuration is about to be reset to default values,\nwould you like to proceed?",
+        "Reset board settings to their defaults?",
       );
 
       if (confirmed) {

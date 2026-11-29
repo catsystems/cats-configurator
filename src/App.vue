@@ -111,7 +111,7 @@ export default {
       window.cats.board.onConfigSaved(() => {
         this.clearPreflightReport();
         this.clearCurrentBoardProfile();
-        this.showSuccessSnackbar("Values saved successfully!");
+        this.showSuccessSnackbar("Settings saved.");
       }),
     );
     void window.cats.app

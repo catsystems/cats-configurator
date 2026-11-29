@@ -26,11 +26,6 @@
       </v-card-title>
 
       <v-card-text>
-        <v-alert type="info" variant="tonal" class="mb-4">
-          Review the connected board profile at any time, export it as JSON, or
-          open another profile for a setting-by-setting comparison.
-        </v-alert>
-
         <v-progress-linear
           v-if="currentLoading"
           indeterminate
@@ -82,13 +77,6 @@
           </div>
 
           <template v-if="viewMode === 'board'">
-            <v-alert type="success" variant="tonal" class="mb-3">
-              Showing {{ currentRows.length }} board setting{{
-                currentRows.length === 1 ? "" : "s"
-              }}
-              read from the connected board.
-            </v-alert>
-
             <v-table fixed-header height="560" class="profile-diff-table">
               <thead>
                 <tr>
@@ -379,7 +367,7 @@ export default {
     },
     async resetConfig() {
       const confirmed = window.confirm(
-        "Configuration is about to be reset to default values,\nwould you like to proceed?",
+        "Reset board settings to their defaults?",
       );
       if (!confirmed) return;
 

@@ -43,7 +43,7 @@
                   (v) =>
                     (v >= selectedAction.args[0] &&
                       v <= selectedAction.args[1]) ||
-                    `Value should be from ${selectedAction.args.join(' to ')}`,
+                    `Enter a number from ${selectedAction.args.join(' to ')}.`,
                 ]"
                 type="number"
                 hide-details="auto"

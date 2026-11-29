@@ -13,6 +13,7 @@ const snapshot = () => ({
   cancellable: false,
   stage: "idle",
   message: "Ready",
+  releasesChecked: true,
   platformSupported: true,
   devices: [
     {
@@ -77,36 +78,44 @@ describe("firmware updates", () => {
     expect(wrapper.text()).not.toContain("Vega telemetry");
     expect(wrapper.text()).not.toContain("9.8.7");
     expect(wrapper.text()).toContain("Ground Station radios");
-    expect(wrapper.text()).toContain("Legacy filenames");
+    expect(wrapper.text()).toContain("No release found");
     expect(wrapper.vm.canUpdate("ground-station")).toBe(true);
     expect(wrapper.vm.canUpdate("vega")).toBe(false);
     expect(wrapper.find("script").exists()).toBe(false);
     wrapper.unmount();
   });
   it("shows a toast only after the background release check succeeds", async () => {
-    window.cats.firmware.check.mockResolvedValue({
+    const unchecked = {
       ...snapshot(),
+      devices: [],
+      available: [],
+      releasesChecked: false,
+    };
+    window.cats.firmware.current.mockResolvedValue(unchecked);
+    window.cats.firmware.check.mockResolvedValue({
+      ...unchecked,
       revision: 1,
       busy: true,
       cancellable: true,
       stage: "checking",
-      message: "Detecting devices and checking official stable releases…",
+      message: "Checking for updates…",
     });
     const wrapper = await render();
-    expect(wrapper.text()).not.toContain("Ready");
+    expect(wrapper.text()).toContain("Not checked");
+    expect(wrapper.text()).not.toContain("No release found");
 
     await wrapper.vm.check();
     await flushPromises();
 
     expect(useAppStore().snackbar.isVisible).toBe(false);
-    expect(wrapper.text()).toContain("Checking");
+    expect(wrapper.text()).toContain("Checking for updates…");
+    expect(wrapper.text()).not.toContain("No release found");
 
     useAppStore().setFirmwareSnapshot({
       ...snapshot(),
       revision: 2,
       stage: "succeeded",
-      message:
-        "Release check complete. Components without a versioned official asset are unavailable.",
+      message: "Devices and releases checked.",
     });
     await flushPromises();
 
@@ -114,8 +123,9 @@ describe("firmware updates", () => {
       "Devices and releases checked.",
     );
     expect(useAppStore().snackbar.isVisible).toBe(true);
-    expect(wrapper.text()).not.toContain("Succeeded");
-    expect(wrapper.text()).not.toContain("Release check complete");
+    expect(wrapper.text()).toContain("No release found");
+    expect(wrapper.text()).not.toContain("Not checked");
+    expect(wrapper.find(".firmware-page > .v-card").exists()).toBe(false);
     wrapper.unmount();
   });
   it("does not show a success toast when the background release check fails", async () => {
@@ -133,12 +143,15 @@ describe("firmware updates", () => {
       ...snapshot(),
       revision: 2,
       stage: "failed",
+      failedStage: "checking",
       error: { message: "Release lookup failed." },
     });
     await flushPromises();
 
     expect(useAppStore().snackbar.isVisible).toBe(false);
     expect(wrapper.text()).toContain("Release lookup failed.");
+    expect(wrapper.text()).toContain("Check failed");
+    expect(wrapper.text()).not.toContain("No release found");
     wrapper.unmount();
   });
   it("keeps non-check success results visible", async () => {
@@ -149,7 +162,6 @@ describe("firmware updates", () => {
       message: "Firmware installed and verified.",
     });
     await flushPromises();
-    expect(wrapper.text()).toContain("Succeeded");
     expect(wrapper.text()).toContain("Firmware installed and verified.");
     wrapper.unmount();
   });
@@ -168,17 +180,11 @@ describe("firmware updates", () => {
     await flushPromises();
     expect(wrapper.vm.canUpdate("telemetry")).toBe(true);
     expect(wrapper.text()).toContain("1.1.0 /");
-    expect(wrapper.text()).toContain("1.2.0 (from version.json)");
-    expect(wrapper.text()).not.toContain("(file, unverified)");
-    expect(wrapper.text()).toContain("Prepare radio firmware");
-    expect(wrapper.text()).toContain("Radio firmware installation guide");
-    expect(wrapper.text()).not.toContain("How to install on the GS");
-    expect(wrapper.text()).toContain(
-      "radio-receiver updates require telemetry firmware 1.2.0 or newer",
-    );
-    expect(wrapper.text()).toContain(
-      "read the installation guide before continuing",
-    );
+    expect(wrapper.text()).toContain("1.2.0 · From USB drive");
+    expect(wrapper.text()).not.toContain("(unverified)");
+    expect(wrapper.text()).toContain("Copy radio firmware to USB");
+    expect(wrapper.text()).toContain("Radio update guide");
+    expect(wrapper.text()).toContain("Both radios need firmware 1.2.0");
     wrapper.vm.confirm("telemetry");
     wrapper.vm.safetyConfirmed = true;
     await wrapper.vm.start();
@@ -213,9 +219,9 @@ describe("firmware updates", () => {
       });
       window.cats.firmware.current.mockResolvedValue(state);
       const wrapper = await render();
-      expect(
-        wrapper.text().includes("radio-receiver updates require telemetry"),
-      ).toBe(warningExpected);
+      expect(wrapper.text().includes("Both radios need firmware 1.2.0")).toBe(
+        warningExpected,
+      );
       wrapper.unmount();
     },
   );
@@ -280,7 +286,9 @@ describe("firmware updates", () => {
     wrapper.vm.reinstallConfirmed = true;
     expect(wrapper.vm.confirmed).toBe(true);
     await flushPromises();
-    expect(wrapper.text()).toContain("1.2.2 (from version.json)");
+    expect(wrapper.findAll(".firmware-versions")[1].get("dd").text()).toBe(
+      "1.2.2",
+    );
     wrapper.unmount();
   });
   it("requires explicit safety and unknown-file-version confirmation", async () => {
@@ -337,7 +345,8 @@ describe("firmware updates", () => {
     await flushPromises();
     expect(wrapper.vm.device("ground-station")).toBeUndefined();
     expect(wrapper.text()).toContain("Copy interrupted");
-    expect(wrapper.text()).toContain("Retry validated update");
+    expect(wrapper.text()).toContain("Could not copy Ground Station firmware");
+    expect(wrapper.text()).toContain("Retry update");
     wrapper.unmount();
   });
   it("suspends automatic connections and manual disconnect during an update", async () => {
@@ -359,8 +368,8 @@ describe("firmware updates", () => {
       retryConnectionOnly: true,
     });
     await flushPromises();
-    expect(wrapper.text()).toContain("Retry connection check");
-    expect(wrapper.text()).not.toContain("Retry validated update");
+    expect(wrapper.text()).toContain("Check version again");
+    expect(wrapper.text()).not.toContain("Retry update");
     await wrapper.vm.retry();
     expect(window.cats.firmware.retry).toHaveBeenCalledOnce();
     expect(window.cats.firmware.start).not.toHaveBeenCalled();

@@ -10,9 +10,8 @@
       </v-card-title>
       <v-card-text>
         <v-alert type="info" variant="tonal">
-          This is a read-only check. It simulates the configured event and timer
-          sequence without enabling test mode or activating any output. Findings
-          are advisory warnings and do not disable Configurator operations.
+          Configurator reads your board settings and simulates the events and
+          timers on this computer.
         </v-alert>
       </v-card-text>
     </v-card>
@@ -23,8 +22,16 @@
         variant="elevated"
         class="preflight-result mb-4"
       >
-        <div class="text-h5 font-weight-bold">{{ report.status }}</div>
-        <div>{{ reportMessage }}</div>
+        <div class="text-h5 font-weight-bold">
+          {{
+            report.status === "READY"
+              ? "No configuration warnings"
+              : report.status
+          }}
+        </div>
+        <div v-if="report.status === 'WARNING'">
+          Review the warnings before flight.
+        </div>
         <div class="text-caption mt-1">
           {{ report.board.model || "Connected board" }}
           {{ report.board.firmwareVersion || "" }} ·
@@ -98,9 +105,6 @@
         <v-col cols="12" lg="5">
           <v-card height="100%">
             <v-card-title>Event &amp; Timer Simulator</v-card-title>
-            <v-card-subtitle>
-              Flight events and independently triggered timer chains
-            </v-card-subtitle>
             <v-card-text class="pt-4">
               <div class="text-subtitle-1 font-weight-medium mb-3">
                 Flight Event Sequence
@@ -232,12 +236,6 @@ export default {
       return {
         READY: "success",
         WARNING: "warning",
-      }[this.report?.status];
-    },
-    reportMessage() {
-      return {
-        READY: "All required safety checks passed.",
-        WARNING: "Review the warnings before flight.",
       }[this.report?.status];
     },
   },

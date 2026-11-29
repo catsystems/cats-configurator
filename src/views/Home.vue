@@ -5,17 +5,11 @@
         <v-card class="home-card">
           <v-card-title>Welcome to the CATS configurator</v-card-title>
           <v-card-text>
-            <p>
-              Connect your board and get started. <br />
-              If you are having issues connecting, please refer to the getting
-              started guide on
-              <a
-                href="https://github.com/catsystems/cats-embedded/wiki/Installation"
-                @click.prevent="openDocumentation"
-              >
-                GitHub
-              </a>
-            </p>
+            <a
+              href="https://github.com/catsystems/cats-embedded/wiki/Installation"
+              @click.prevent="openDocumentation"
+              >Connection guide</a
+            >
           </v-card-text>
         </v-card>
       </v-col>
