@@ -17,6 +17,14 @@ footer to check again. Connected devices are disconnected before installation.
 Debian and Arch packages are updated with the system package manager. Windows
 packages are unsigned, and macOS packages are ad-hoc signed without notarization.
 
+On macOS, open **Flight Logs** with Vega connected. If macOS cannot mount the
+Vega drive, choose **Set up Vega log access** and complete the one-time
+administrator approval in macOS Installer. Onboard logs then appear in
+Configurator and can be viewed or copied. Access through this fallback is
+read-only. Configurator reads the selected log directly from the drive.
+If a previous version of the helper is installed, choose **Upgrade Vega log
+access** and approve the upgrade once.
+
 ## Requirements
 
 - Node.js 24.15 or newer (within Node.js 24 LTS) and npm 11 or newer

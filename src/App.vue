@@ -94,7 +94,14 @@ export default {
         if (value && !wasActive) {
           const showingRecovery =
             this.$route.name === "Firmware Updates" && this.firmware?.canRetry;
-          if (this.$route.name !== "Config" && !showingRecovery)
+          const browsingVegaLogs =
+            this.$route.path === "/flight-logs" &&
+            navigator.userAgent.includes("Macintosh");
+          if (
+            this.$route.name !== "Config" &&
+            !showingRecovery &&
+            !browsingVegaLogs
+          )
             this.$router.push("/config");
         } else if (!value && wasActive) {
           this.setChangedTab(null);

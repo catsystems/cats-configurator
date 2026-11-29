@@ -1,5 +1,5 @@
 <template>
-  <v-row v-if="active">
+  <v-row v-if="onboardAvailable">
     <v-col>
       <v-card class="flight-log-card">
         <v-card-title
@@ -27,6 +27,18 @@
         </v-card-title>
         <v-card-text>
           <p v-if="onboardStatus" class="onboard-status">{{ onboardStatus }}</p>
+          <v-btn
+            v-if="macAccessRequired"
+            size="small"
+            color="primary"
+            @click="enableMacAccess"
+          >
+            {{
+              macAccessRequired === "mac-access-upgrade"
+                ? "Upgrade Vega log access"
+                : "Set up Vega log access"
+            }}
+          </v-btn>
           <v-list v-if="onboardLogs.length" lines="two">
             <v-list-item
               v-for="log in onboardLogs"
@@ -64,6 +76,7 @@
                   </v-btn>
                   <v-btn
                     size="small"
+                    v-if="!log.readOnly"
                     color="error"
                     variant="tonal"
                     :loading="deletingLogId === log.id"
@@ -174,6 +187,7 @@ import { CATS_FLIGHTS_ANALYZE_URL } from "@/shared/flights";
 export default {
   name: "FlightLogWorkspace",
   props: {
+    browseAttached: Boolean,
     title: {
       type: String,
       default: "Flight Log Graphs",
@@ -190,6 +204,9 @@ export default {
       resizeTimer: null,
       onboardLoading: false,
       onboardLogs: [],
+      vegaAttached: false,
+      macAccessRequired: null,
+      macAccessTimer: null,
       onboardStatus: "Looking for the mounted CATS drive...",
       busyLogId: null,
       deletingLogId: null,
@@ -203,6 +220,9 @@ export default {
   },
   computed: {
     ...mapState(useAppStore, ["active", "useImperialUnits"]),
+    onboardAvailable() {
+      return this.active || (this.browseAttached && this.vegaAttached);
+    },
   },
   async mounted() {
     this.subscriptions.push(
@@ -229,10 +249,27 @@ export default {
     );
     const current = await window.cats.flightLog.current();
     if (current) await this.setSession(current);
-    if (this.active) await this.discoverOnboard();
+    if (this.browseAttached) {
+      this.subscriptions.push(
+        window.cats.flightLog.onVegaChanged((attached) => {
+          const wasAvailable = this.onboardAvailable;
+          this.vegaAttached = attached;
+          if (wasAvailable && this.onboardAvailable)
+            void this.discoverOnboard();
+        }),
+      );
+      try {
+        this.vegaAttached = await window.cats.flightLog.vegaAttached();
+      } catch (error) {
+        this.showErrorSnackbar(error.message);
+      }
+    }
+    if (this.onboardAvailable && !this.onboardLoading)
+      await this.discoverOnboard();
   },
   beforeUnmount() {
     clearTimeout(this.resizeTimer);
+    clearInterval(this.macAccessTimer);
     this.subscriptions.forEach((unsubscribe) => unsubscribe());
   },
   methods: {
@@ -272,13 +309,30 @@ export default {
     },
     async discoverOnboard() {
       this.onboardLoading = true;
-      this.onboardStatus = "Looking for the mounted CATS drive...";
+      this.onboardStatus = "Looking for onboard flight logs…";
       try {
         this.applyOnboardResult(await window.cats.flightLog.discoverOnboard());
       } catch (error) {
         this.onboardStatus = error.message;
       } finally {
         this.onboardLoading = false;
+      }
+    },
+    async enableMacAccess() {
+      try {
+        await window.cats.flightLog.enableMacAccess();
+        if (this.macAccessTimer === null) {
+          this.macAccessTimer = setInterval(() => {
+            if (
+              this.onboardAvailable &&
+              this.macAccessRequired &&
+              !this.onboardLoading
+            )
+              void this.refreshOnboard();
+          }, 2000);
+        }
+      } catch (error) {
+        this.showErrorSnackbar(error.message);
       }
     },
     async chooseOnboardDrive() {
@@ -304,9 +358,23 @@ export default {
       }
     },
     applyOnboardResult(result) {
-      if (!result) return;
+      if (!result || !this.onboardAvailable) return;
       this.onboardLogs = result.logs ?? [];
+      this.macAccessRequired = [
+        "mac-access-required",
+        "mac-access-upgrade",
+      ].includes(result.status)
+        ? result.status
+        : null;
+      if (!this.macAccessRequired) {
+        clearInterval(this.macAccessTimer);
+        this.macAccessTimer = null;
+      }
       const messages = {
+        "mac-access-required":
+          "Vega log access needs a one-time administrator approval on this Mac.",
+        "mac-access-upgrade":
+          "Upgrade Vega log access with a one-time administrator approval.",
         cancelled: "CATS drive selection was cancelled.",
         multiple:
           "More than one CATS drive was found. Choose the correct drive.",
@@ -467,10 +535,14 @@ export default {
     },
   },
   watch: {
-    active(value) {
-      if (value) void this.discoverOnboard();
-      else {
+    onboardAvailable(value) {
+      if (value) {
+        if (!this.onboardLoading) void this.discoverOnboard();
+      } else {
         this.onboardLogs = [];
+        this.macAccessRequired = null;
+        clearInterval(this.macAccessTimer);
+        this.macAccessTimer = null;
         this.onboardStatus = "Connect a CATS board to browse onboard logs.";
       }
     },
