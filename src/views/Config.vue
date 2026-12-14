@@ -86,7 +86,8 @@
             <v-card-actions>
               <v-btn
                 color="error"
-                variant="elevated"
+                :variant="$vuetify.theme.current.dark ? 'elevated' : 'outlined'"
+                class="reset-config"
                 block
                 @click="resetConfig"
               >
@@ -575,6 +576,12 @@ export default {
 </script>
 
 <style scoped>
+.reset-config.v-theme--light {
+  border-color: #ee91a0;
+  color: #c6243a !important;
+  font-weight: 550;
+}
+
 .config-card :deep(.v-card-title) {
   min-height: 64px;
   padding: 16px;

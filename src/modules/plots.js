@@ -1,345 +1,199 @@
-import { getDisplayValue } from "@/utils/unitConversions.js";
+import Plotly from "plotly.js-basic-dist-min";
+import {
+  buildFlightSummary,
+  buildUserPlot,
+  getUserPlotTitle,
+  userPlotHasData,
+} from "./flightPlotModel.js";
 
-let plotly;
+// The desktop app and the self-contained HTML export share this viewer.
+export function createPlotViewer(container, log) {
+  const plots = new Map();
+  const fullRange = [log.firstTs, log.lastTs];
+  let range = fullRange;
+  let options;
+  let revision = 0;
+  let width = container.clientWidth;
+  let resizeTimer;
 
-async function loadPlotly() {
-  if (!plotly) {
-    const module = await import("plotly.js-dist-min");
-    plotly = module.default;
+  function zoom(source, event) {
+    if (event["xaxis.autorange"]) return reset();
+    const [start, end] = event["xaxis.range"] ?? [
+      event["xaxis.range[0]"],
+      event["xaxis.range[1]"],
+    ];
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start)
+      return;
+    if (start === range[0] && end === range[1]) return;
+    range = [start, end];
+    // A previous box zoom on a different chart may hide this time window.
+    for (const plot of plots.values()) {
+      if (plot !== source) plot.yRevision++;
+    }
+    redraw();
   }
-  return plotly;
-}
 
-function adaptTraceNameForConverterFunction(name) {
-  if (name === "height") return "altitude";
-  if (name === "Ax") return "acceleration";
-  if (name === "Ay") return "acceleration";
-  if (name === "Az") return "acceleration";
-  if (name === "T") return "temperature";
-  if (name === "P") return "pressure";
-  if (name === "filteredAltitudeAGL") return "altitude";
-  return name;
-}
+  function reset() {
+    range = fullRange;
+    revision++;
+    redraw();
+  }
 
-const TRACES_TO_CONVERT = [
-  "height",
-  "acceleration",
-  "velocity",
-  "Ax",
-  "Ay",
-  "Az",
-  "T",
-  "P",
-  "filteredAltitudeAGL",
-];
+  function purge(plot) {
+    if (plot.rendered) Plotly.purge(plot.element);
+    plot.rendered = false;
+  }
 
-function makePlot(
-  data,
-  elementId,
-  title,
-  ylabel,
-  traceNames,
-  eventInfo,
-  useImperialUnits,
-) {
-  const lines = [];
-  const x = [];
-  for (const o of traceNames) {
-    if (o != "ts") {
-      lines.push({
-        x: x,
-        y: [],
-        name: o,
-      });
+  async function render(plot) {
+    const { element, definition } = plot;
+    if (!userPlotHasData(log, definition)) {
+      purge(plot);
+      element.style.height = "auto";
+      element.style.padding = "20px 0";
+      const message = definition.signalIds.length
+        ? "No data recorded for these signals."
+        : "No signals selected.";
+      element.textContent = `${getUserPlotTitle(definition)} — ${message}`;
+      return;
+    }
+
+    element.style.padding = "";
+    element.style.height = "420px";
+    const { data, layout, config } = buildUserPlot(
+      log,
+      definition,
+      options.units,
+      options.theme,
+      range,
+      width,
+    );
+    layout.width = width || undefined;
+    layout.uirevision = `${revision}-${options.units}-${definition.signalIds.join(",")}`;
+    for (const axis of [layout.yaxis, layout.yaxis2]) {
+      if (axis) axis.uirevision = `${layout.uirevision}-${plot.yRevision}`;
+    }
+    const first = !plot.rendered;
+    if (first) element.replaceChildren();
+    plot.rendered = true;
+    try {
+      await Plotly.react(element, data, layout, config);
+      if (first && plot.rendered)
+        element.on("plotly_relayout", (event) => zoom(plot, event));
+    } catch (error) {
+      purge(plot);
+      element.textContent = `Could not display ${getUserPlotTitle(definition)}. ${error.message}`;
     }
   }
 
-  for (const o of data) {
-    let i = 0;
-    for (const key of traceNames) {
-      let value = o[key];
-      if (useImperialUnits && TRACES_TO_CONVERT.includes(key)) {
-        value = getDisplayValue(value, adaptTraceNameForConverterFunction(key));
+  const observer =
+    typeof IntersectionObserver === "undefined"
+      ? null
+      : new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              if (!entry.isIntersecting) continue;
+              const plot = plots.get(entry.target.dataset.plotId);
+              if (!plot || plot.element !== entry.target) continue;
+              observer.unobserve(entry.target);
+              plot.ready = true;
+              void render(plot);
+            }
+          },
+          { rootMargin: "400px" },
+        );
+
+  function redraw() {
+    for (const plot of plots.values()) {
+      if (plot.ready) void render(plot);
+    }
+  }
+
+  function update(next, print = false) {
+    const styleChanged =
+      options?.theme !== next.theme || options?.units !== next.units;
+    options = next;
+    for (const [id, plot] of plots) {
+      if (!next.definitions.some((item) => item.id === id)) {
+        observer?.unobserve(plot.element);
+        purge(plot);
+        plot.element.remove();
+        plots.delete(id);
       }
-      lines[i].y.push(value);
-      i++;
     }
-    x.push(o.ts);
-  }
-
-  // lines.push(...eventInfoTraces)
-
-  return plotly.newPlot(
-    elementId,
-    lines,
-    {
-      title: { text: title },
-      margin: { t: 50 },
-      xaxis: { title: "Timestamp [s]" },
-      yaxis: { title: ylabel, tickFormat: ",.0f" },
-      shapes: eventInfo.shapes,
-      annotations: eventInfo.annotations,
-      template: "plotly_dark",
-    },
-    { showSendToCloud: false },
-  );
-}
-
-function makeEventInfoTraces(flightlog) {
-  const ACTION_COLOR = "rgb(0, 0, 255)";
-  const STATE_COLOR = "#ffa726";
-  const EVENT_COLOR = "rgb(200, 0, 0)";
-  const COLOR = "rgb(100, 100, 100)";
-
-  const ACTION_MAP = {
-    1: { name: "Delay", arguments: (x) => x + "ms", color: "red" },
-    2: { name: "Pyro 1", arguments: (x) => ["OFF", "ON"][x], color: "rred" },
-    3: { name: "Pyro 2", arguments: (x) => ["OFF", "ON"][x], color: "red" },
-    4: { name: "IO 1", arguments: (x) => ["OFF", "ON"][x], color: "red" },
-    5: { name: "Servo 1", arguments: (x) => x + "‰", color: "red" },
-    6: { name: "Servo 2", arguments: (x) => x + "‰", color: "red" },
-    7: {
-      name: "Recorder",
-      arguments: (x) => ["OFF", "PRE", "LOG"][x],
-      color: "red",
-    },
-  };
-
-  const EVENT_MAP = {
-    1: { name: "ev_ready", color: COLOR },
-    2: { name: "ev_liftoff", color: COLOR },
-    3: { name: "ev_burnout", color: COLOR },
-    4: { name: "ev_apogee", color: COLOR },
-    5: { name: "ev_main_deployment", color: COLOR },
-    6: { name: "ev_touchdown", color: COLOR },
-    7: { name: "ev_custom1", color: COLOR },
-    8: { name: "ev_custom2", color: COLOR },
-  };
-
-  const STATE_MAP = {
-    1: { name: "CALIBRATING", color: COLOR },
-    2: { name: "READY", color: COLOR },
-    3: { name: "THRUST", color: COLOR },
-    4: { name: "COAST", color: COLOR },
-    5: { name: "DROGUE", color: COLOR },
-    6: { name: "MAIN", color: COLOR },
-    7: { name: "TOUCHDOWN", color: COLOR },
-  };
-
-  let shapes = [];
-  let annotations = [];
-
-  function events(lastStyle, ts, lastTs) {
-    if (lastStyle) {
-      shapes.push({
-        type: "rectangle",
-        x0: lastTs,
-        y0: 0,
-        x1: ts,
-        y1: 0.05,
-        xref: "x",
-        yref: "paper",
-        opacity: 0.8,
-        fillcolor: STATE_COLOR,
-        line: {
-          color: STATE_COLOR,
-          width: 0,
-        },
-      });
-
-      annotations.push({
-        xref: "x",
-        yref: "paper",
-        x: (ts + lastTs) / 2,
-        xanchor: "center",
-        y: 0.05 / 2,
-        font: { color: "white" },
-        yanchor: "middle",
-        text: lastStyle.name,
-        showarrow: false,
-      });
+    for (const [index, definition] of next.definitions.entries()) {
+      let plot = plots.get(definition.id);
+      if (!plot) {
+        const element = document.createElement("div");
+        element.dataset.plotId = definition.id;
+        element.style.height = "420px";
+        container.insertBefore(element, container.children[index] ?? null);
+        plot = { element, ready: !observer, yRevision: 0 };
+        plots.set(definition.id, plot);
+        observer?.observe(element);
+      }
+      const changed = plot.definition !== definition;
+      plot.definition = definition;
+      if (print) {
+        observer?.unobserve(plot.element);
+        plot.ready = true;
+      }
+      if (plot.ready && (changed || styleChanged || print)) void render(plot);
     }
   }
 
-  let lastStyle = undefined;
-  let lastTs = 0;
-  for (let state of flightlog.flightStates) {
-    let ts = state.ts;
-    let style = STATE_MAP[state.state];
+  // Recompute the legend and short-phase labels only when the available width changes.
+  const resize = new ResizeObserver(() => {
+    if (!container.clientWidth || width === container.clientWidth) return;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      width = container.clientWidth;
+      redraw();
+    }, 100);
+  });
+  resize.observe(container);
 
-    events(lastStyle, ts, lastTs);
-    lastStyle = style;
-    lastTs = ts;
-  }
-  events(lastStyle, flightlog.lastTs, lastTs);
-
-  for (let event of flightlog.eventInfo) {
-    let ts = event.ts;
-    let style = EVENT_MAP[event.event];
-
-    shapes.push({
-      type: "line",
-      x0: ts,
-      y0: 0,
-      x1: ts,
-      y1: 1,
-      xref: "x",
-      yref: "paper",
-      line: {
-        color: COLOR,
-        width: 2,
-      },
-    });
-
-    let action = ACTION_MAP[event.action];
-
-    annotations.push({
-      xref: "x",
-      yref: "paper",
-      x: ts,
-      xanchor: "left",
-      y: 1,
-      textangle: 0,
-      color: "black",
-      yanchor: "top",
-      text: style.name,
-      font: { color: EVENT_COLOR },
-      showarrow: false,
-    });
-    annotations.push({
-      xref: "x",
-      yref: "paper",
-      x: ts,
-      xanchor: "left",
-      y: 0.05,
-      textangle: 0,
-      color: "black",
-      yanchor: "bottom",
-      text: action
-        ? " " + action.name + " " + action.arguments(event.argument)
-        : "",
-      font: { color: ACTION_COLOR },
-      showarrow: false,
-    });
+  function destroy() {
+    clearTimeout(resizeTimer);
+    observer?.disconnect();
+    resize.disconnect();
+    for (const plot of plots.values()) purge(plot);
+    plots.clear();
+    container.replaceChildren();
   }
 
-  return { shapes: shapes, annotations: annotations };
+  return { update, reset, destroy };
 }
 
-export async function makePlots(flightlog, element, useImperialUnits) {
-  await loadPlotly();
-  let eventInfo = makeEventInfoTraces(flightlog);
-
-  element
-    .querySelectorAll(".js-plotly-plot")
-    .forEach((plot) => plotly.purge(plot));
-  element.replaceChildren();
-
-  let el = document.createElement("div");
-  element.append(el);
-  const altitudeYLabel = useImperialUnits ? "Altitude [ft]" : "Altitude [m]";
-  await makePlot(
-    flightlog.flightInfo,
-    el,
-    "State Estimation - Altitude",
-    altitudeYLabel,
-    ["height"],
-    eventInfo,
-    useImperialUnits,
-  );
-
-  el = document.createElement("div");
-  element.append(el);
-  const velocityYLabel = useImperialUnits
-    ? "Velocity [ft/s]"
-    : "Velocity [m/s]";
-  await makePlot(
-    flightlog.flightInfo,
-    el,
-    "State Estimation - Velocity",
-    velocityYLabel,
-    ["velocity"],
-    eventInfo,
-    useImperialUnits,
-  );
-
-  el = document.createElement("div");
-  element.append(el);
-  const accelerationYLabel = useImperialUnits
-    ? "Acceleration [ft/s²]"
-    : "Acceleration [m/s²]";
-  await makePlot(
-    flightlog.imu,
-    el,
-    "IMU - Acceleration",
-    accelerationYLabel,
-    ["Ax", "Ay", "Az"],
-    eventInfo,
-    useImperialUnits,
-  );
-
-  el = document.createElement("div");
-  element.append(el);
-  await makePlot(
-    flightlog.imu,
-    el,
-    "IMU - Gyroscope",
-    "Angular Movement [deg/s]",
-    ["Gx", "Gy", "Gz"],
-    eventInfo,
-  );
-
-  el = document.createElement("div");
-  element.append(el);
-  const temperatureYLabel = useImperialUnits
-    ? "Temperature [°F]"
-    : "Temperature [°C]";
-  await makePlot(
-    flightlog.baro,
-    el,
-    "Temperature",
-    temperatureYLabel,
-    ["T"],
-    eventInfo,
-    useImperialUnits,
-  );
-
-  el = document.createElement("div");
-  element.append(el);
-  const pressureYLabel = useImperialUnits ? "Pressure [psi]" : "Pressure [hPa]";
-  await makePlot(
-    flightlog.baro,
-    el,
-    "Pressure",
-    pressureYLabel,
-    ["P"],
-    eventInfo,
-    useImperialUnits,
-  );
-
-  el = document.createElement("div");
-  element.append(el);
-  const filteredAltitudeYLabel = useImperialUnits
-    ? "Altitude [ft]"
-    : "Altitude [m]";
-  await makePlot(
-    flightlog.filteredDataInfo,
-    el,
-    "Filtered Barometer Altitude",
-    filteredAltitudeYLabel,
-    ["filteredAltitudeAGL"],
-    eventInfo,
-    useImperialUnits,
-  );
-
-  el = document.createElement("div");
-  element.append(el);
-  await makePlot(
-    flightlog.voltageInfo,
-    el,
-    "Battery Voltage",
-    "Voltage [V]",
-    ["voltage"],
-    eventInfo,
-  );
+const payload = document.getElementById("flight-data");
+if (payload) {
+  const [log, options] = JSON.parse(payload.textContent);
+  payload.remove();
+  const summary = document.getElementById("summary");
+  for (const metric of buildFlightSummary(log, options.units)) {
+    const item = document.createElement("div");
+    item.title = metric.title;
+    const label = document.createElement("dt");
+    label.textContent = metric.label;
+    const value = document.createElement("dd");
+    value.textContent = metric.unit
+      ? `${metric.value} ${metric.unit}`
+      : metric.value;
+    item.append(label, value);
+    summary.append(item);
+  }
+  const viewer = createPlotViewer(document.getElementById("plots"), log);
+  const toggle = document.getElementById("theme");
+  function show(theme, print = false) {
+    document.body.classList.toggle("dark", theme === "dark");
+    toggle.textContent = theme === "dark" ? "Light mode" : "Dark mode";
+    viewer.update({ ...options, theme }, print);
+  }
+  document.getElementById("reset").onclick = viewer.reset;
+  toggle.onclick = () => {
+    options.theme = options.theme === "dark" ? "light" : "dark";
+    show(options.theme);
+  };
+  show(options.theme);
+  window.addEventListener("beforeprint", () => show("light", true));
+  window.addEventListener("afterprint", () => show(options.theme));
 }

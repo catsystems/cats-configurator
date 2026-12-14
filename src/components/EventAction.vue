@@ -3,7 +3,7 @@
     variant="outlined"
     class="event-action-card d-flex align-center justify-space-between pa-2 mb-2"
   >
-    <div class="bg-grey-lighten-4 pa-1 my-n2 ml-n2">
+    <div class="bg-surface-light pa-1 my-n2 ml-n2">
       <v-btn icon block size="28" variant="text" @click="editFunction">
         <v-icon size="small" color="primary">mdi-cog</v-icon>
       </v-btn>
@@ -39,6 +39,6 @@ export default {
 
 <style scoped>
 .event-action-card {
-  border-color: #e0e0e0;
+  border-color: rgba(var(--v-border-color), var(--v-border-opacity));
 }
 </style>

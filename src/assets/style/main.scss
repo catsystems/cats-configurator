@@ -10,6 +10,74 @@
   font-family: var(--cats-font-body);
 }
 
+.text-primary,
+.v-card-text a {
+  color: rgb(var(--v-theme-accent-text));
+}
+
+// Keep disabled filled buttons neutral, even when a primary color is set.
+.v-theme--light.v-btn--disabled:is(
+    .v-btn--variant-elevated,
+    .v-btn--variant-flat
+  ) {
+  background: #e9ebee !important;
+  color: #646a74 !important;
+
+  .v-btn__overlay {
+    opacity: 0;
+  }
+}
+
+// Leave the focus ring clear of the fixed header, footer and 52px actions bar.
+.v-main :focus {
+  scroll-margin-block: calc(var(--v-layout-top) + 12px)
+    calc(var(--v-layout-bottom) + 12px);
+}
+
+.v-main:has(.actions-bar) :focus {
+  scroll-margin-block-end: calc(var(--v-layout-bottom) + 64px);
+}
+
+// Draw focus on the visible control, including selects with a transparent input.
+.v-field:not(.v-field--variant-outlined):has(:focus-visible),
+.v-selection-control--focus-visible :is(.v-switch__track, .v-icon),
+.v-btn:focus-visible,
+.v-chip__close:focus-visible,
+.v-list-item:is(:focus-visible, .v-list-item--focus-visible),
+a:not(.v-btn, .v-list-item):focus-visible {
+  outline: 2px solid rgb(var(--v-theme-accent-text));
+  outline-offset: 2px;
+}
+
+.v-field--variant-outlined.v-field--focused:not(.v-field--error)
+  .v-field__outline {
+  color: rgb(var(--v-theme-accent-text));
+}
+
+.v-chip__close:focus-visible {
+  border-radius: 50%;
+  outline-offset: 1px;
+}
+
+.v-selection-control--focus-visible .v-switch__track {
+  outline-offset: 6px;
+}
+
+// Scrollable lists and button groups clip outside outlines.
+.v-list-item:is(:focus-visible, .v-list-item--focus-visible) {
+  outline-offset: -2px;
+}
+
+.v-btn-group .v-btn:focus-visible {
+  outline-color: currentColor;
+  outline-offset: -4px;
+}
+
+.v-select__content .v-list-item--active > .v-list-item__overlay {
+  background-color: rgb(var(--v-theme-primary));
+  opacity: 0.2;
+}
+
 h1,
 h2,
 h3,

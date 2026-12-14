@@ -200,7 +200,7 @@ export default {
 }
 
 .event-actions-card {
-  border-color: #e0e0e0;
+  border-color: rgba(var(--v-border-color), var(--v-border-opacity));
 }
 
 .event-column-card > :deep(.v-card-title) {

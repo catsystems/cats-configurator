@@ -9,7 +9,12 @@
   >
     App version: {{ appVersion }}
   </button>
-  <v-dialog v-model="dialog" max-width="560" :persistent="installing">
+  <v-dialog
+    v-model="dialog"
+    :theme="$vuetify.theme.global.name"
+    max-width="560"
+    :persistent="installing"
+  >
     <v-card :title="`Configurator ${update?.version} available`">
       <v-card-text>
         <p v-if="!update?.canInstall" class="mt-3">

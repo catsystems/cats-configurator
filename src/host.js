@@ -95,8 +95,8 @@ window.cats = {
     chooseLocal: () => call("flight_log_choose_local"),
     current: () => call("flight_log_current"),
     exportCsv: (sessionId) => call("flight_log_export_csv", { sessionId }),
-    exportHtml: (sessionId, useImperialUnits) =>
-      call("flight_log_export_html", { sessionId, useImperialUnits }),
+    exportHtml: (sessionId, options) =>
+      call("flight_log_export_html", { sessionId, options }),
     discoverOnboard: () => call("flight_log_discover_onboard"),
     vegaAttached: () => call("flight_log_vega_attached"),
     enableMacAccess: () => call("flight_log_enable_mac_access"),
@@ -105,10 +105,8 @@ window.cats = {
     clearOnboard: () => call("flight_log_clear_onboard"),
     openOnboard: (logId) => call("flight_log_open_onboard", { logId }),
     removeOnboard: (logId) => call("flight_log_remove_onboard", { logId }),
-    saveOriginal: (sessionId) =>
-      call("flight_log_save_original", { sessionId }),
-    openInFlights: (sessionId) =>
-      call("flight_log_open_in_flights", { sessionId }),
+    saveOriginal: (source) => call("flight_log_save_original", source),
+    openInFlights: (source) => call("flight_log_open_in_flights", source),
     cancelFlightsHandoff: () => call("flight_log_cancel_handoff"),
     onOnboardChanged: (callback) =>
       subscribe("flight-log:onboard-changed", callback),
