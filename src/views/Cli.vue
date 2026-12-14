@@ -2,8 +2,8 @@
   <v-container fluid class="cli-view d-flex flex-column">
     <v-card
       id="cli_card"
-      theme="catsDark"
-      color="grey-darken-4"
+      theme="dark"
+      color="surface"
       class="cli-output mb-2"
       ref="cli_card"
     >

@@ -9,7 +9,7 @@ use tokio::{
 };
 use uuid::Uuid;
 
-use crate::{error::HostError, events::EventBus, flight_log::FlightLogSession};
+use crate::{error::HostError, events::EventBus, flight_log::FlightLogFile};
 
 const ORIGIN: &str = "https://catsystems.io";
 
@@ -76,7 +76,7 @@ async fn response(
 async fn handle_connection(
     stream: TcpStream,
     expected_path: &str,
-    session: &FlightLogSession,
+    file: &FlightLogFile,
     consumed: &mut bool,
     events: &EventBus,
     id: Uuid,
@@ -153,19 +153,19 @@ async fn handle_connection(
         events,
         id,
         "transferring",
-        format!("Sending {} to CATS Flights...", session.name),
+        format!("Sending {} to CATS Flights...", file.name),
     );
     let mut headers = cors.to_vec();
     headers.push(("content-type", "application/octet-stream".into()));
-    headers.push(("x-cats-log-name", safe_filename(&session.name)));
-    response(stream, "200 OK", &headers, &session.bytes)
+    headers.push(("x-cats-log-name", safe_filename(&file.name)));
+    response(stream, "200 OK", &headers, &file.bytes)
         .await
         .map_err(|error| HostError::new("handoff_write_failed", error.to_string()))?;
     publish(
         events,
         id,
         "complete",
-        format!("{} opened in CATS Flights.", session.name),
+        format!("{} opened in CATS Flights.", file.name),
     );
     Ok(true)
 }
@@ -174,7 +174,7 @@ impl HandoffManager {
     pub async fn start(
         &self,
         app: tauri::AppHandle,
-        session: FlightLogSession,
+        file: FlightLogFile,
         events: Arc<EventBus>,
     ) -> Result<Value, HostError> {
         self.cancel(&events).await;
@@ -223,7 +223,7 @@ impl HandoffManager {
                                 publish(&task_events, id, "expired", "Flights didn’t receive the log in time. Try Open in Flights again or choose Save and open manually.");
                                 break;
                             }
-                            handled = handle_connection(stream, &expected_path, &session, &mut consumed, &task_events, id) => {
+                            handled = handle_connection(stream, &expected_path, &file, &mut consumed, &task_events, id) => {
                                 match handled {
                                     Ok(true) => break,
                                     Ok(false) => {}
@@ -278,17 +278,14 @@ mod tests {
     ) -> (bool, Vec<u8>) {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let address = listener.local_addr().unwrap();
-        let session = FlightLogSession {
-            id: Uuid::new_v4(),
-            source: "local".into(),
+        let file = FlightLogFile {
             name: "flight.cfl".into(),
             bytes: TEST_BYTES.to_vec(),
-            flight_log: json!({}),
         };
         let events = EventBus::default();
         let server = async {
             let (stream, _) = listener.accept().await.unwrap();
-            handle_connection(stream, TEST_PATH, &session, consumed, &events, session.id)
+            handle_connection(stream, TEST_PATH, &file, consumed, &events, Uuid::new_v4())
                 .await
                 .unwrap()
         };

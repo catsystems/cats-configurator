@@ -91,7 +91,7 @@ export default {
   overflow-x: auto;
 }
 .release-notes :deep(a) {
-  color: rgb(var(--v-theme-primary));
+  color: rgb(var(--v-theme-accent-text));
   text-decoration: underline;
 }
 .release-notes :deep(blockquote) {

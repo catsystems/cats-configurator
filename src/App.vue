@@ -1,5 +1,5 @@
 <template>
-  <v-app @keydown.esc="closeNavigation">
+  <v-app>
     <AppBar
       :compact="compact"
       :navigation-open="navigationOpen"
@@ -11,6 +11,7 @@
       :compact="compact"
       :items="navItems"
       :usb-setup-available="Boolean(usbSetup && !usbSetup.installed)"
+      @enter-page="enterPage"
       @open-usb-access="openUsbAccess"
     />
     <UsbAccessDialog
@@ -22,7 +23,7 @@
     <Snackbar />
     <AppFooter />
 
-    <v-main>
+    <v-main ref="page" tabindex="-1" @click="rememberDialogOpener">
       <router-view />
     </v-main>
   </v-app>
@@ -54,6 +55,7 @@ export default {
   data() {
     return {
       navigationOpen: null,
+      dialogOpeners: new WeakMap(),
       usbAccessOpen: false,
       usbSetup: null,
       subscriptions: [],
@@ -77,6 +79,8 @@ export default {
     };
   },
   mounted() {
+    // Selects can close their menus before Escape bubbles up to the document.
+    document.addEventListener("keydown", this.onEscape, true);
     if (this.$route.path !== "/") this.$router.push("/");
 
     this.subscriptions.push(
@@ -136,6 +140,7 @@ export default {
       .catch((error) => this.showErrorSnackbar(error.message));
   },
   beforeUnmount() {
+    document.removeEventListener("keydown", this.onEscape, true);
     this.subscriptions.forEach((unsubscribe) => unsubscribe());
   },
   computed: {
@@ -146,10 +151,101 @@ export default {
       if (this.compact) this.navigationOpen = false;
       this.usbAccessOpen = true;
     },
-    closeNavigation() {
-      if (!this.compact || !this.navigationOpen) return;
-      this.navigationOpen = false;
-      document.getElementById("navigation-toggle")?.focus();
+    async enterPage(path) {
+      if (this.$route.path !== path) {
+        const failure = await this.$router.push(path);
+        if (failure) return;
+      }
+      if (this.compact) this.navigationOpen = false;
+      await this.$nextTick();
+      window.scrollTo(0, 0);
+      const page = this.$refs.page.$el;
+      const firstControl = () =>
+        Array.from(
+          page.querySelectorAll("input, textarea, select, button, a[href]"),
+        ).find(
+          (el) =>
+            el.tabIndex >= 0 &&
+            !el.disabled &&
+            !el.closest("[inert], .actions-bar") &&
+            el.getClientRects().length,
+        );
+      const first = firstControl();
+      if (first) {
+        first.focus();
+        return;
+      }
+
+      // Wait for board data only while the page itself still has focus.
+      page.focus();
+      const observer = new MutationObserver(() => firstControl()?.focus());
+      page.addEventListener("blur", () => observer.disconnect(), {
+        once: true,
+      });
+      observer.observe(page, {
+        childList: true,
+        subtree: true,
+        attributeFilter: ["disabled", "tabindex"],
+      });
+    },
+    async rememberDialogOpener({ target }) {
+      const button = target.closest("button");
+      if (!button) return;
+      await this.$nextTick();
+      const dialog = document.querySelector(".v-dialog.v-overlay--active");
+      if (dialog) this.dialogOpeners.set(dialog, button);
+    },
+    async onEscape(event) {
+      if (
+        event.key !== "Escape" ||
+        event.repeat ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.target.closest?.(".history-dialog")
+      ) {
+        return;
+      }
+
+      const menu = document.querySelector(".v-menu.v-overlay--active");
+      const overlay =
+        menu ?? document.querySelector(".v-dialog.v-overlay--active");
+      if (overlay) {
+        // Vuetify skips focus return for nested selects and dialogs opened via v-model.
+        const opener = menu
+          ? document.querySelector(
+              '.v-dialog input[role="combobox"][aria-expanded="true"]',
+            )
+          : this.dialogOpeners.get(overlay);
+        if (opener) {
+          requestAnimationFrame(() => {
+            if (!overlay.classList.contains("v-overlay--active"))
+              opener.focus();
+          });
+        }
+        return;
+      }
+
+      if (this.compact && this.navigationOpen) {
+        this.navigationOpen = false;
+        document.getElementById("navigation-toggle")?.focus();
+        return;
+      }
+      // A dismissed dialog without an activator can leave focus on the body.
+      if (
+        event.target !== document.body &&
+        !this.$refs.page.$el.contains(event.target)
+      ) {
+        return;
+      }
+      const link = document.querySelector(
+        '#app-navigation [aria-current="page"]',
+      );
+      if (!link) return;
+      if (this.compact) {
+        this.navigationOpen = true;
+        await this.$nextTick();
+      }
+      link.focus();
     },
     ...mapActions(useAppStore, [
       "setFirmwareSnapshot",

@@ -2,6 +2,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { isProxy, nextTick, reactive } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { VApp } from "vuetify/components";
 import Config from "@/views/Config.vue";
 import AppBar from "@/components/AppBar.vue";
 import EditEventActionDialog from "@/components/EditEventActionDialog.vue";
@@ -26,6 +27,30 @@ describe("renderer state components", () => {
     setActivePinia(pinia);
     globalThis.__APP_VERSION__ = "2.0.0";
     window.cats = {};
+  });
+
+  it("keeps Tab and Shift+Tab in the form when the desktop sidebar is visible", () => {
+    const wrapper = mount(
+      {
+        components: { NavigationPanel, VApp },
+        template:
+          '<v-app><NavigationPanel model-value /><input id="field" /></v-app>',
+      },
+      { attachTo: document.body, global: { plugins: [pinia, vuetify] } },
+    );
+    const field = wrapper.get("#field").element;
+    for (const shiftKey of [false, true]) {
+      field.focus();
+      const tab = new KeyboardEvent("keydown", {
+        key: "Tab",
+        shiftKey,
+        bubbles: true,
+        cancelable: true,
+      });
+      field.dispatchEvent(tab);
+      expect(tab.defaultPrevented).toBe(false);
+    }
+    wrapper.unmount();
   });
 
   it("opens the sidebar Flights link through the native host and reports failures", async () => {
@@ -688,8 +713,35 @@ describe("renderer state components", () => {
     cachedWrapper.unmount();
   });
 
+  it("saves and hands off an onboard file without replacing the local plots", async () => {
+    const source = { logId: "onboard" };
+    const session = { id: "local" };
+    const context = {
+      ...FlightLogWorkspace.methods,
+      session,
+      showSuccessSnackbar: vi.fn(),
+    };
+    const flightLog = {
+      saveOriginal: vi.fn().mockResolvedValue("copy.cfl"),
+      openInFlights: vi
+        .fn()
+        .mockRejectedValue(new Error("Browser unavailable")),
+      cancelFlightsHandoff: vi.fn(),
+    };
+    window.cats = { flightLog, app: { openExternal: vi.fn() } };
+    await context.saveOnboard({ id: source.logId });
+    expect(flightLog.saveOriginal).toHaveBeenCalledWith(source);
+    await context.openOnboardInFlights({ id: source.logId });
+    expect(flightLog.openInFlights).toHaveBeenCalledWith(source);
+    expect(context.handoffState.status).toBe("failed");
+    await context.saveAndOpenManually();
+    expect(flightLog.saveOriginal).toHaveBeenNthCalledWith(2, source);
+    expect(window.cats.app.openExternal).toHaveBeenCalledOnce();
+    expect(context.session).toBe(session);
+  });
+
   it("clears the previous flight-log session when a new file fails", async () => {
-    const replaceChildren = vi.fn();
+    const destroy = vi.fn();
     window.cats = {
       flightLog: {
         load: vi.fn().mockRejectedValue(new Error("File is empty")),
@@ -697,10 +749,10 @@ describe("renderer state components", () => {
     };
     const context = {
       session: { id: "previous" },
-      flightLog: { flightInfo: [] },
+      plotViewer: { destroy },
+      clearSession: FlightLogWorkspace.methods.clearSession,
       fileLoading: false,
       errorString: "",
-      $refs: { flightLogPlotContainer: { replaceChildren } },
     };
 
     await FlightLogWorkspace.methods.loadFlightLogPath.call(
@@ -709,9 +761,9 @@ describe("renderer state components", () => {
     );
 
     expect(context.session).toBeNull();
-    expect(context.flightLog).toBeNull();
+    expect(context.plotViewer).toBeNull();
     expect(context.errorString).toBe("File is empty");
-    expect(replaceChildren).toHaveBeenCalledOnce();
+    expect(destroy).toHaveBeenCalledOnce();
     expect(context.fileLoading).toBe(false);
   });
 });

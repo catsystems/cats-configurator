@@ -71,6 +71,7 @@ try {
       env: {
         ...process.env,
         CATS_DESKTOP_TEST_MODE: mode,
+        CATS_DESKTOP_TEST_EXPORT_DIR: fixtureDirectory,
         CATS_DESKTOP_TEST_VEGA_PORT: serialPort,
         CATS_DESKTOP_TEST_WITH_GS: values["with-gs"] ? "1" : "",
         CATS_DESKTOP_TEST_VEGA_LOG: values.log ? resolve(values.log) : "",

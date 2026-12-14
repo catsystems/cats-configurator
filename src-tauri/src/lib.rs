@@ -735,6 +735,10 @@ async fn selected_folder(
     app: &tauri::AppHandle,
     title: &str,
 ) -> Result<Option<std::path::PathBuf>, HostError> {
+    #[cfg(feature = "desktop-test")]
+    if let Some(path) = std::env::var_os("CATS_DESKTOP_TEST_EXPORT_DIR") {
+        return Ok(Some(path.into()));
+    }
     let (sender, receiver) = tokio::sync::oneshot::channel();
     app.dialog()
         .file()
@@ -1187,7 +1191,7 @@ async fn flight_log_export_csv(
 async fn flight_log_export_html(
     app: tauri::AppHandle,
     session_id: String,
-    use_imperial_units: bool,
+    options: Value,
     state: State<'_, AppState>,
 ) -> Result<Value, HostError> {
     let session = state.flight_logs.session(&session_id).await?;
@@ -1204,9 +1208,16 @@ async fn flight_log_export_html(
             &folder.join(format!("{}.html", flight_log::export_name(&stem, "plots"))),
         )
         .await?;
+    let viewer = app
+        .asset_resolver()
+        .get("flight-plots.js".into())
+        .filter(|asset| asset.mime_type.contains("javascript"))
+        .ok_or_else(|| HostError::new("export_failed", "The flight plot viewer is missing."))?;
+    let script = std::str::from_utf8(&viewer.bytes)
+        .map_err(|error| HostError::new("export_failed", error.to_string()))?;
     std::fs::write(
         &output,
-        flight_log::standalone_html(&session.flight_log, use_imperial_units)?,
+        flight_log::standalone_html(&session.flight_log, &options, script)?,
     )
     .map_err(|error| HostError::new("export_failed", error.to_string()))?;
     Ok(json!(output.to_string_lossy()))
@@ -1215,23 +1226,27 @@ async fn flight_log_export_html(
 #[tauri::command]
 async fn flight_log_save_original(
     app: tauri::AppHandle,
-    session_id: String,
+    session_id: Option<String>,
+    log_id: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<Value, HostError> {
-    let session = state.flight_logs.session(&session_id).await?;
+    let file = state
+        .flight_logs
+        .original(session_id.as_deref(), log_id.as_deref())
+        .await?;
     let Some(path) = selected_path(
         &app,
         "Save flight log",
         "CATS flight log",
         "cfl",
-        Some(session.name.clone()),
+        Some(file.name),
     )
     .await?
     else {
         return Ok(Value::Null);
     };
     let path = state.flight_logs.assert_destination(&path).await?;
-    std::fs::write(&path, session.bytes)
+    std::fs::write(&path, file.bytes)
         .map_err(|error| HostError::new("save_failed", error.to_string()))?;
     Ok(json!(path.to_string_lossy()))
 }
@@ -1239,13 +1254,17 @@ async fn flight_log_save_original(
 #[tauri::command]
 async fn flight_log_open_in_flights(
     app: tauri::AppHandle,
-    session_id: String,
+    session_id: Option<String>,
+    log_id: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<Value, HostError> {
-    let session = state.flight_logs.session(&session_id).await?;
+    let file = state
+        .flight_logs
+        .original(session_id.as_deref(), log_id.as_deref())
+        .await?;
     state
         .handoff
-        .start(app, session, Arc::clone(&state.events))
+        .start(app, file, Arc::clone(&state.events))
         .await
 }
 

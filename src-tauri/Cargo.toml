@@ -6,6 +6,10 @@ authors = ["Control and Telemetry Systems GmbH"]
 edition = "2024"
 rust-version = "1.90"
 
+[profile.release]
+opt-level = "s"
+lto = "thin"
+
 [lib]
 name = "cats_configurator_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]

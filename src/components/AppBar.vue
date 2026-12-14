@@ -1,7 +1,7 @@
 <template>
   <v-app-bar
-    color="grey-darken-4"
-    theme="catsDark"
+    color="surface"
+    :theme="navigationTheme"
     :height="stacked ? 104 : 64"
     :class="{ 'app-bar--compact': compact, 'app-bar--stacked': stacked }"
   >
@@ -107,8 +107,9 @@
 import { computed } from "vue";
 import { mapActions, mapState } from "pinia";
 import { useDisplay } from "vuetify";
+import { navigationTheme } from "@/plugins/vuetify.js";
 import { useAppStore } from "@/store";
-import logoImage from "@/assets/logos/logo_white_small.png";
+import logoImage from "@/assets/logos/logo.svg";
 import {
   SERIAL_PORT_POLL_INTERVAL_MS,
   allowManualVegaConnection,
@@ -127,7 +128,7 @@ export default {
   setup() {
     const { width } = useDisplay();
     const stacked = computed(() => width.value < 480);
-    return { stacked };
+    return { navigationTheme, stacked };
   },
   props: {
     compact: Boolean,
@@ -297,7 +298,7 @@ export default {
   align-items: center;
   height: 48px;
   margin-inline-start: 20px;
-  color: #f5f5f4;
+  color: rgb(var(--v-theme-on-surface));
   text-decoration: none;
 }
 
@@ -349,7 +350,7 @@ export default {
 }
 
 .port-selector {
-  width: 220px;
+  width: 268px;
   min-width: 0;
 }
 
@@ -380,9 +381,48 @@ export default {
   flex: 1 1 auto;
 }
 
-.v-btn--disabled.bg-primary {
+.v-app-bar.v-theme--dark .v-btn--disabled.bg-primary {
   background-color: #424242 !important;
   color: rgba(255, 255, 255, 0.3) !important;
   opacity: 1;
+}
+
+.v-app-bar.v-theme--light {
+  box-shadow: inset 0 -1px #dfded9;
+}
+
+.v-app-bar.v-theme--light .app-brand__mark {
+  filter: brightness(0) opacity(0.9);
+}
+
+.v-app-bar.v-theme--light .app-brand__product {
+  color: #ed6500;
+}
+
+.v-app-bar.v-theme--light .app-brand__tagline {
+  color: #54585d;
+}
+
+.v-app-bar.v-theme--light .port-selector :deep(.v-field--disabled) {
+  opacity: 1;
+  background: #f6f7f9;
+  color: #565d69;
+  box-shadow: inset 0 0 0 1px #e1e3e8;
+}
+
+.v-app-bar.v-theme--light
+  .port-selector
+  :deep(.v-field--disabled .v-field-label) {
+  opacity: 1;
+}
+
+.v-app-bar.v-theme--light
+  .port-selector
+  :deep(.v-field--disabled .v-field__overlay) {
+  opacity: 0;
+}
+
+.v-app-bar.v-theme--light .v-btn--disabled .v-icon {
+  color: inherit !important;
 }
 </style>

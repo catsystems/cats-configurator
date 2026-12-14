@@ -47,10 +47,11 @@ describe("Tauri host bridge", () => {
     expect(native.invoke).toHaveBeenLastCalledWith("serial_connect", {
       portPath: "COM4",
     });
-    await window.cats.flightLog.exportHtml("session-1", true);
+    const options = { units: "imperial", theme: "dark", definitions: [] };
+    await window.cats.flightLog.exportHtml("session-1", options);
     expect(native.invoke).toHaveBeenLastCalledWith("flight_log_export_html", {
       sessionId: "session-1",
-      useImperialUnits: true,
+      options,
     });
     expect(window.cats.updates).toBeUndefined();
     await window.cats.app.checkUpdate();
