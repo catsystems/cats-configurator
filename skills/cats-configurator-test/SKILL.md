@@ -9,6 +9,8 @@ Work from the `cats-configurator` checkout. Read its `AGENTS.md` and use Node 24
 
 Run the requested mode. Infer it from the bench and user request when possible. If the needed device is absent, do the applicable no-board or mocked checks and report the live checks as blocked.
 
+On macOS, run the [same requested checks on Apple Silicon and Intel](references/desktop.md#macos-architecture-coverage) from the same revision, including desktop interaction. Report each architecture separately and label Intel runs under Rosetta. If either architecture cannot run, complete the other and mark the missing runtime checks as blocked.
+
 | Mode           | First automated check                                                                                  | Desktop and bench procedure                                        |
 | -------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
 | No board       | `node skills/cats-configurator-test/scripts/check.mjs baseline`                                        | [No-board smoke test](references/desktop.md)                       |
@@ -17,7 +19,7 @@ Run the requested mode. Infer it from the bench and user request when possible. 
 
 For a full matrix, use one source revision on native hosts for all three operating systems. CI package builds and mocked tests help triage failures. Record native launch, live desktop interaction, physical hardware, and the browser handoff based on what was actually observed. Use a native desktop control tool or a configured WebDriver session when available. With shell access alone, automate the probes and ask for only the remaining physical or native UI step.
 
-With a native display, build the [test-only WebdriverIO app](references/desktop.md#native-webdriverio-suite) once per host, then run `npm run test:desktop` for the no-board suite, `npm run test:desktop -- vega --port PORT --log FILE.cfl` for Vega, or `npm run test:desktop -- gs` for Ground Station. When both boards are connected, run both bench modes in sequence and add `--with-gs` to the Vega run. Run unplugged package checks separately when the requested evidence is for the shipped installer.
+With a native display, build the [test-only WebdriverIO app](references/desktop.md#native-webdriverio-suite) once per target architecture, then run `npm run test:desktop` for the no-board suite, `npm run test:desktop -- vega --port PORT --log FILE.cfl` for Vega, or `npm run test:desktop -- gs` for Ground Station. When both boards are connected, run both bench modes in sequence and add `--with-gs` to the Vega run. Run unplugged package checks separately when the requested evidence is for the shipped installer.
 
 A default hardware run includes the full Vega and Ground Station application firmware flow for the corresponding connected test board. Confirm the app's bench conditions before running it. The suite reinstalls the offered release when it matches the running version, waits for reboot and reconnect, and checks the version reported by the device. Use `--install-version VERSION` to pin a requested version, or `--dry-run` for a firmware confirmation-only run. Follow the bench references for receiver firmware staging and the live Flights browser check.
 

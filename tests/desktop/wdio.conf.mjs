@@ -3,7 +3,10 @@ import { join } from "node:path";
 import { browser } from "@wdio/globals";
 
 const root = join(import.meta.dirname, "../..");
-const results = join(root, "test-results", "desktop");
+// Cargo puts explicit Mac targets one level below the shared desktop-test directory.
+const target =
+  process.platform === "darwin" ? (process.env.CARGO_BUILD_TARGET ?? "") : "";
+const results = join(root, "test-results", "desktop", target);
 const binary =
   process.platform === "win32" ? "cats-configurator.exe" : "cats-configurator";
 const firmwareWrite =
@@ -26,6 +29,7 @@ export const config = {
           "src-tauri",
           "target",
           "desktop-test",
+          target,
           "debug",
           binary,
         ),
