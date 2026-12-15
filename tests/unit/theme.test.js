@@ -16,6 +16,21 @@ const darkMode = vi.hoisted(() => {
 });
 
 describe("Configurator appearance", () => {
+  it.each([
+    ["light", "#f59b1a", "#9a4d00", "#b42318"],
+    ["dark", "#ffa726", "#ffa726", "#ff766d"],
+  ])(
+    "uses the CATS website colors in %s mode",
+    (mode, primary, accent, error) => {
+      expect(vuetify.theme.themes.value[mode].colors).toMatchObject({
+        primary,
+        "on-primary": "#17120a",
+        "accent-text": accent,
+        error,
+      });
+    },
+  );
+
   it("follows the system or applies the selected workspace and sidebar themes", async () => {
     const wrapper = mount(
       {

@@ -332,10 +332,11 @@ export default {
 }
 
 .app-brand__product {
-  color: rgb(var(--v-theme-primary));
+  color: rgb(var(--v-theme-accent-text));
 }
 
 .app-brand__tagline {
+  color: rgb(var(--v-theme-muted));
   margin-top: 3px;
   font-size: 10.5px;
   font-weight: 400;
@@ -381,48 +382,26 @@ export default {
   flex: 1 1 auto;
 }
 
-.v-app-bar.v-theme--dark .v-btn--disabled.bg-primary {
-  background-color: #424242 !important;
-  color: rgba(255, 255, 255, 0.3) !important;
-  opacity: 1;
-}
-
-.v-app-bar.v-theme--light {
-  box-shadow: inset 0 -1px #dfded9;
+.v-app-bar {
+  box-shadow: inset 0 -1px rgb(var(--v-border-color));
 }
 
 .v-app-bar.v-theme--light .app-brand__mark {
   filter: brightness(0) opacity(0.9);
 }
 
-.v-app-bar.v-theme--light .app-brand__product {
-  color: #ed6500;
-}
-
-.v-app-bar.v-theme--light .app-brand__tagline {
-  color: #54585d;
-}
-
-.v-app-bar.v-theme--light .port-selector :deep(.v-field--disabled) {
+.port-selector :deep(.v-field--disabled) {
   opacity: 1;
-  background: #f6f7f9;
-  color: #565d69;
-  box-shadow: inset 0 0 0 1px #e1e3e8;
+  background: rgb(var(--v-theme-surface-raised));
+  color: rgb(var(--v-theme-muted));
+  box-shadow: inset 0 0 0 1px rgb(var(--v-border-color));
 }
 
-.v-app-bar.v-theme--light
-  .port-selector
-  :deep(.v-field--disabled .v-field-label) {
+.port-selector :deep(.v-field--disabled .v-field-label) {
   opacity: 1;
 }
 
-.v-app-bar.v-theme--light
-  .port-selector
-  :deep(.v-field--disabled .v-field__overlay) {
+.port-selector :deep(.v-field--disabled .v-field__overlay) {
   opacity: 0;
-}
-
-.v-app-bar.v-theme--light .v-btn--disabled .v-icon {
-  color: inherit !important;
 }
 </style>

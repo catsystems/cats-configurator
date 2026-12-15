@@ -90,7 +90,7 @@
                   <td>{{ row.section }}</td>
                   <td>
                     <div>{{ row.label }}</div>
-                    <div class="text-caption text-medium-emphasis">
+                    <div class="text-body-small text-medium-emphasis">
                       {{ row.key }}
                     </div>
                   </td>
@@ -122,7 +122,7 @@
             </v-alert>
 
             <div class="d-flex align-center mb-3">
-              <div class="text-body-2">
+              <div class="text-body-medium">
                 {{ changedEntryCount }} profile
                 {{
                   changedEntryCount === 1 ? "entry differs" : "entries differ"
@@ -158,7 +158,7 @@
                   <td>{{ row.section }}</td>
                   <td>
                     <div>{{ row.label }}</div>
-                    <div class="text-caption text-medium-emphasis">
+                    <div class="text-body-small text-medium-emphasis">
                       {{ row.key }}
                     </div>
                   </td>
@@ -520,7 +520,7 @@ export default {
       return {
         same: "success",
         changed: "warning",
-        missing: "grey",
+        missing: "muted",
         unsupported: "error",
       }[status];
     },

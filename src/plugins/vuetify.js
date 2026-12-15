@@ -27,6 +27,7 @@ import {
   mdiWeatherNight,
   mdiWeatherSunny,
 } from "@mdi/js";
+import { palettes } from "@/shared/palette.js";
 
 // Keep the existing template names while bundling only these SVG paths.
 const icons = {
@@ -84,6 +85,34 @@ const workspaceTheme = computed(() =>
   themePreference.value === "classic" ? "light" : themePreference.value,
 );
 
+function appTheme(palette) {
+  return {
+    colors: {
+      background: palette.background,
+      "on-background": palette.text,
+      surface: palette.surface,
+      "on-surface": palette.text,
+      "surface-light": palette.surfaceSoft,
+      "surface-raised": palette.surfaceRaised,
+      muted: palette.muted,
+      primary: palette.accent,
+      "on-primary": "#17120a",
+      "accent-text": palette.accentText,
+      error: palette.danger,
+      "on-error": palette.surface,
+      info: palette.blue,
+      success: palette.green,
+      warning: palette.warning,
+    },
+    variables: {
+      "accent-soft": palette.accentSoft,
+      "border-color": palette.border,
+      "border-opacity": 1,
+      "high-emphasis-opacity": 1,
+    },
+  };
+}
+
 const vuetify = createVuetify({
   icons: {
     defaultSet: "app",
@@ -108,39 +137,8 @@ const vuetify = createVuetify({
   theme: {
     defaultTheme: workspaceTheme.value,
     themes: {
-      light: {
-        colors: {
-          background: "#f4f3ef",
-          "on-background": "#1b1d20",
-          "on-surface": "#1b1d20",
-          "surface-light": "#eceae4",
-          primary: "#ff9a1e",
-          "on-primary": "#202226",
-          "accent-text": "#ad4300",
-          error: "#d92e42",
-          "on-error": "#ffffff",
-          info: "#2468a9",
-          success: "#2f7d4c",
-          warning: "#9a4d00",
-        },
-      },
-      dark: {
-        colors: {
-          background: "#090a0b",
-          "on-background": "#f5f5f4",
-          surface: "#111214",
-          "on-surface": "#f5f5f4",
-          "surface-light": "#1c1e22",
-          primary: "#ffa726",
-          "on-primary": "#111214",
-          "accent-text": "#ffa726",
-          error: "#ff766d",
-          "on-error": "#111214",
-          info: "#79b8ff",
-          success: "#8fd694",
-          warning: "#ffb74d",
-        },
-      },
+      light: appTheme(palettes.light),
+      dark: appTheme(palettes.dark),
     },
   },
   defaults: {

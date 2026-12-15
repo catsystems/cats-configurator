@@ -1,14 +1,12 @@
 import path from "node:path";
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 import vuetify from "vite-plugin-vuetify";
 
-const projectRoot = path.dirname(fileURLToPath(import.meta.url));
-const packageVersion = JSON.parse(
-  readFileSync(path.resolve(projectRoot, "package.json"), "utf8"),
-).version;
+import packageJson from "./package.json" with { type: "json" };
+
+const projectRoot = import.meta.dirname;
 
 // The same standalone module is loaded on demand and inlined in offline HTML.
 const plots = {
@@ -43,7 +41,7 @@ const app = {
   },
   plugins: [vue(), vuetify({ autoImport: true })],
   define: {
-    __APP_VERSION__: JSON.stringify(packageVersion),
+    __APP_VERSION__: JSON.stringify(packageJson.version),
   },
 };
 

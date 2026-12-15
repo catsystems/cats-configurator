@@ -112,14 +112,16 @@
             >
               Choose flight log
             </v-btn>
-            <span class="text-body-2 text-medium-emphasis">
+            <span class="text-body-medium text-medium-emphasis">
               or drop one .cfl file anywhere in this window
             </span>
           </div>
 
           <div v-if="session" class="current-log-heading">
             <div>
-              <span class="text-caption text-medium-emphasis">Current log</span>
+              <span class="text-body-small text-medium-emphasis"
+                >Current log</span
+              >
               <strong>{{ session.name }}</strong>
             </div>
             <div class="d-flex flex-wrap ga-2">
@@ -192,13 +194,14 @@
     <v-card>
       <v-card-title>Open in CATS Flights</v-card-title>
       <v-card-text>
-        <p>{{ handoffState.message }}</p>
-        <p class="text-body-2 text-medium-emphasis mt-3">
+        <p v-if="readingHandoff">Reading the onboard flight log…</p>
+        <p v-else>{{ handoffState.message }}</p>
+        <p class="text-body-medium text-medium-emphasis mt-3">
           Allow local network access if prompted. The log stays on this computer
           unless you save or share it in Flights.
         </p>
       </v-card-text>
-      <v-card-actions class="justify-end">
+      <v-card-actions v-if="!readingHandoff" class="justify-end">
         <v-btn variant="text" @click="cancelHandoff">Cancel</v-btn>
         <v-btn variant="outlined" @click="saveAndOpenManually">
           Save and open manually
@@ -250,6 +253,7 @@ export default {
       busyLogId: null,
       deletingLogId: null,
       handoffDialog: false,
+      readingHandoff: false,
       handoffSource: null,
       handoffState: {
         status: "waiting",
@@ -359,6 +363,7 @@ export default {
         const session = await window.cats.flightLog.chooseLocal();
         if (session) await this.setSession(session);
       } catch (error) {
+        this.clearSession();
         this.errorString = error.message;
       } finally {
         this.fileLoading = false;
@@ -515,6 +520,8 @@ export default {
     },
     async openInFlights(source) {
       this.handoffSource = source;
+      // An onboard read must finish before the host has a transfer to cancel.
+      this.readingHandoff = Boolean(source.logId);
       this.handoffState = {
         status: "waiting",
         message: "Waiting for CATS Flights to receive the log...",
@@ -524,6 +531,8 @@ export default {
         await window.cats.flightLog.openInFlights(source);
       } catch (error) {
         this.applyHandoffState({ status: "failed", message: error.message });
+      } finally {
+        this.readingHandoff = false;
       }
     },
     applyHandoffState(state) {
@@ -624,7 +633,7 @@ export default {
 
 .onboard-status {
   margin-bottom: 12px;
-  color: rgba(var(--v-theme-on-surface), 0.7);
+  color: rgb(var(--v-theme-muted));
 }
 
 .current-log-heading {
@@ -649,9 +658,9 @@ export default {
   gap: 1px;
   margin-bottom: 16px;
   overflow: hidden;
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.12);
+  border: 1px solid rgb(var(--v-border-color));
   border-radius: 8px;
-  background: rgba(var(--v-theme-on-surface), 0.12);
+  background: rgb(var(--v-border-color));
 }
 
 .flight-summary > div {

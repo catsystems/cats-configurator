@@ -5,7 +5,7 @@ use std::{
     sync::Arc,
 };
 
-use chrono::Local;
+use jiff::ZonedDateTime;
 use serde_json::{Map, Value, json};
 use tokio::sync::Mutex;
 use uuid::Uuid;
@@ -166,7 +166,6 @@ pub fn parse_flight_log(bytes: &[u8]) -> Value {
             break;
         };
         index += 8;
-        first_ts.get_or_insert(ts);
         let sensor_id = record_type & 0x0f;
         let kind = record_type & !0x0f;
         let record = match kind {
@@ -298,19 +297,21 @@ pub fn parse_flight_log(bytes: &[u8]) -> Value {
             _ => break,
         };
         push(object, record.0, record.1);
-        last_ts = Some(ts);
+        // Interleaved streams can arrive out of order. Only complete records
+        // contribute to the time range shared by the viewer and HTML exports.
+        first_ts = Some(first_ts.unwrap_or(ts).min(ts));
+        last_ts = Some(last_ts.unwrap_or(ts).max(ts));
     }
     let first = first_ts.map(f64::from).unwrap_or(-1.0);
     let last = last_ts.map(f64::from).unwrap_or(-1.0);
     object.insert("byteCount".into(), json!(index));
-    object.insert("firstTs".into(), json!(first));
-    object.insert("lastTs".into(), json!(last));
     let zero = object["eventInfo"]
         .as_array()
         .into_iter()
         .flatten()
-        .find(|event| event["event"] == 2)
-        .and_then(|event| event["ts"].as_f64())
+        .filter(|event| event["event"] == 2)
+        .filter_map(|event| event["ts"].as_f64())
+        .min_by(f64::total_cmp)
         .unwrap_or(first);
     object.insert("firstTs".into(), json!((first - zero) / 1000.0));
     object.insert("lastTs".into(), json!((last - zero) / 1000.0));
@@ -806,11 +807,8 @@ impl FlightLogManager {
     }
 
     pub async fn assert_destination(&self, destination: &Path) -> Result<PathBuf, HostError> {
-        let destination = if destination.is_absolute() {
-            destination.to_path_buf()
-        } else {
-            std::env::current_dir().unwrap().join(destination)
-        };
+        let destination = std::path::absolute(destination)
+            .map_err(|error| HostError::new("invalid_destination", error.to_string()))?;
         let parent = fs::canonicalize(destination.parent().unwrap_or(Path::new(".")))
             .map_err(|error| HostError::new("invalid_destination", error.to_string()))?;
         let state = self.state.lock().await;
@@ -950,7 +948,11 @@ pub fn to_csv(records: &Value) -> Result<String, HostError> {
 }
 
 pub fn export_name(name: &str, suffix: &str) -> String {
-    format!("{name}_{suffix}_{}", Local::now().format("%m%d%Y_%H%M%S"))
+    export_name_at(name, suffix, &ZonedDateTime::now())
+}
+
+fn export_name_at(name: &str, suffix: &str, local: &ZonedDateTime) -> String {
+    format!("{name}_{suffix}_{}", local.strftime("%m%d%Y_%H%M%S"))
 }
 
 pub fn standalone_html(
@@ -973,6 +975,15 @@ pub fn standalone_html(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn export_names_use_local_calendar_date_and_time() {
+        let local = "2026-01-01T00:05:09+01:00[+01:00]".parse().unwrap();
+        assert_eq!(
+            export_name_at("flight", "plots", &local),
+            "flight_plots_01012026_000509"
+        );
+    }
 
     #[test]
     fn orientation_records_support_both_firmware_scales() {
@@ -1004,6 +1015,32 @@ mod tests {
         let log = parse_flight_log(&bytes);
         assert_eq!(log["flightInfo"][0]["height"], 1.5);
         assert_eq!(log["flightInfo"][0]["ts"], 0.0);
+    }
+
+    #[test]
+    fn time_bounds_span_complete_records_in_any_order() {
+        let mut bytes = b"3.1.0\0".to_vec();
+        for time in [3000_u32, 2000] {
+            bytes.extend_from_slice(&time.to_le_bytes());
+            bytes.extend_from_slice(&0x400_u32.to_le_bytes());
+            bytes.extend_from_slice(&2_u32.to_le_bytes());
+            bytes.extend_from_slice(&0_u32.to_le_bytes());
+        }
+        for time in [1000_u32, 5000, 4000] {
+            bytes.extend_from_slice(&time.to_le_bytes());
+            bytes.extend_from_slice(&0x40_u32.to_le_bytes());
+            bytes.extend_from_slice(&[0; 12]);
+        }
+        // A trailing header without its payload must not stretch the plot.
+        bytes.extend_from_slice(&9000_u32.to_le_bytes());
+        bytes.extend_from_slice(&0x40_u32.to_le_bytes());
+        let log = parse_flight_log(&bytes);
+        assert_eq!(log["firstTs"], -1.0);
+        assert_eq!(log["lastTs"], 3.0);
+        assert_eq!(log["eventInfo"][0]["ts"], 1.0);
+        assert_eq!(log["eventInfo"][1]["ts"], 0.0);
+        assert_eq!(log["flightInfo"][1]["ts"], 3.0);
+        assert_eq!(log["flightInfo"][2]["ts"], 2.0);
     }
 
     #[test]

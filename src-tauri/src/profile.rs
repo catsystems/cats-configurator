@@ -1,6 +1,5 @@
 use std::collections::{HashMap, HashSet};
 
-use chrono::Utc;
 use serde_json::{Map, Value, json};
 
 use crate::{
@@ -181,7 +180,7 @@ pub fn create_profile(snapshot: &Value, app_version: &str) -> Result<Value, Host
     Ok(json!({
         "format": PROFILE_FORMAT,
         "schemaVersion": PROFILE_SCHEMA_VERSION,
-        "createdAt": Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+        "createdAt": crate::utc_timestamp(),
         "source": {
             "boardModel": snapshot["board"]["model"].clone(),
             "firmwareVersion": snapshot["board"]["firmwareVersion"].clone(),
@@ -521,6 +520,18 @@ mod tests {
             "values": values,
             "unsupportedKeys": []
         })
+    }
+
+    #[test]
+    fn profile_and_preflight_timestamps_use_utc_milliseconds() {
+        let board = snapshot();
+        let profile = create_profile(&board, "2.0.0").unwrap();
+        let report = preflight::build_report(&board).unwrap();
+        for value in [&profile["createdAt"], &report["generatedAt"]] {
+            let text = value.as_str().unwrap();
+            let timestamp = text.parse::<jiff::Timestamp>().unwrap();
+            assert_eq!(text, format!("{timestamp:.3}"));
+        }
     }
 
     #[test]

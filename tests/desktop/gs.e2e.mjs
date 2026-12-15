@@ -93,7 +93,7 @@ async function checkConfirmation(snapshot, operation, requestedVersion) {
   assert.equal(await submit.isEnabled(), false);
   if (!requestedVersion) {
     await dialog.$("button=Back").click();
-    await dialog.waitForDisplayed({ reverse: true });
+    await dialog.waitForExist({ reverse: true });
     return;
   }
 

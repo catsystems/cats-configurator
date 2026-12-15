@@ -53,7 +53,7 @@
               >
               <v-btn variant="text" @click="checkSetup">Check setup</v-btn>
             </div>
-            <p v-if="status" class="text-caption mt-2" role="status">
+            <p v-if="status" class="text-body-small mt-2" role="status">
               {{ status }}
             </p>
           </div>

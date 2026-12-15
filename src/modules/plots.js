@@ -1,4 +1,5 @@
 import Plotly from "plotly.js-basic-dist-min";
+import { palettes } from "../shared/palette.js";
 import {
   buildFlightSummary,
   buildUserPlot,
@@ -184,7 +185,14 @@ if (payload) {
   const viewer = createPlotViewer(document.getElementById("plots"), log);
   const toggle = document.getElementById("theme");
   function show(theme, print = false) {
-    document.body.classList.toggle("dark", theme === "dark");
+    const palette = palettes[theme];
+    const style = document.body.style;
+    style.colorScheme = theme;
+    style.color = palette.text;
+    style.backgroundColor = palette.surface;
+    style.setProperty("--border", palette.border);
+    style.setProperty("--muted", palette.muted);
+    style.setProperty("--accent-text", palette.accentText);
     toggle.textContent = theme === "dark" ? "Light mode" : "Dark mode";
     viewer.update({ ...options, theme }, print);
   }

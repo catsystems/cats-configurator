@@ -86,6 +86,37 @@ describe("flight-log viewer with Plotly Basic", () => {
     expect(height.data[0].x.at(-1)).toBe(30);
   });
 
+  it("shows isolated samples and resets to the full log span across streams", async () => {
+    viewer.destroy();
+    viewer = createPlotViewer(container, {
+      firstTs: -1,
+      lastTs: 3,
+      flightStates: [{ ts: 0, state: 3 }],
+      flightInfo: [
+        { ts: -1, height: null },
+        { ts: 1, height: 4 },
+        { ts: 2, height: null },
+      ],
+      eventInfo: [{ ts: 3, event: 4 }],
+    });
+    viewer.update({ ...options, definitions: options.definitions.slice(0, 1) });
+    const chart = container.firstChild;
+    await flushPromises();
+    expect(chart.querySelector(".traceestimated-altitude .point")).toBeTruthy();
+    expect(chart._fullLayout.xaxis.range).toEqual([-1, 3]);
+    expect(chart.data.at(-1).x).toEqual([3]);
+    await Plotly.relayout(chart, { "xaxis.range": [0, 2] });
+    await vi.waitFor(() => expect(chart.data).toHaveLength(1));
+    viewer.reset();
+    await vi.waitFor(() =>
+      expect(chart._fullLayout.xaxis.range).toEqual([-1, 3]),
+    );
+    expect(chart.data.at(-1).x).toEqual([3]);
+    const phases = chart.layout.shapes.filter((shape) => shape.type === "rect");
+    expect(phases[0].x0).toBe(-1);
+    expect(phases.at(-1).x1).toBe(3);
+  });
+
   it("uses independent round ticks and retains precision on small ranges", async () => {
     log.flightInfo = [
       { ts: 0, height: 0, velocity: -31.07 },

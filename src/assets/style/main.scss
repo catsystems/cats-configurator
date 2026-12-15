@@ -2,6 +2,8 @@
   --cats-font-body: "Inter Variable", Inter, Arial, sans-serif;
   --cats-font-display:
     "Space Grotesk Variable", "Space Grotesk", Arial, sans-serif;
+  --v-font-body: var(--cats-font-body);
+  --v-font-heading: var(--cats-font-display);
 
   font-family: var(--cats-font-body);
 }
@@ -15,16 +17,25 @@
   color: rgb(var(--v-theme-accent-text));
 }
 
+.text-medium-emphasis {
+  color: rgb(var(--v-theme-muted));
+}
+
+.v-divider {
+  color: rgb(var(--v-border-color));
+}
+
 // Keep disabled filled buttons neutral, even when a primary color is set.
-.v-theme--light.v-btn--disabled:is(
-    .v-btn--variant-elevated,
-    .v-btn--variant-flat
-  ) {
-  background: #e9ebee !important;
-  color: #646a74 !important;
+.v-btn--disabled:is(.v-btn--variant-elevated, .v-btn--variant-flat) {
+  background: rgb(var(--v-theme-surface-light));
+  color: rgb(var(--v-theme-muted));
 
   .v-btn__overlay {
     opacity: 0;
+  }
+
+  .v-icon {
+    color: inherit;
   }
 }
 
@@ -74,8 +85,8 @@ a:not(.v-btn, .v-list-item):focus-visible {
 }
 
 .v-select__content .v-list-item--active > .v-list-item__overlay {
-  background-color: rgb(var(--v-theme-primary));
-  opacity: 0.2;
+  background-color: rgba(var(--v-accent-soft));
+  opacity: 1;
 }
 
 h1,

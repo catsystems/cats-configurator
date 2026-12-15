@@ -1,5 +1,6 @@
 <template>
   <button
+    ref="versionButton"
     type="button"
     class="app-version"
     title="Check for updates"
@@ -14,6 +15,7 @@
     :theme="$vuetify.theme.global.name"
     max-width="560"
     :persistent="installing"
+    @after-leave="manualCheck && $refs.versionButton.focus()"
   >
     <v-card :title="`Configurator ${update?.version} available`">
       <v-card-text>
@@ -64,6 +66,7 @@ export default {
       update: null,
       dialog: false,
       checking: false,
+      manualCheck: false,
       error: "",
       progress: null,
       updateStage: "preparing",
@@ -114,6 +117,7 @@ export default {
     },
     async check(manual) {
       if (this.checking || this.installing || this.firmwareBusy) return;
+      this.manualCheck = manual;
       this.checking = true;
       this.error = "";
       try {
