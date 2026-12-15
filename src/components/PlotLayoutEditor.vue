@@ -27,7 +27,7 @@
           variant="outlined"
           hide-details
           @change="edit(plot, { title: $event.target.value })"
-          @keydown.enter="$event.target.blur()"
+          @keydown.enter="finishTitleEdit"
         />
         <v-select
           class="plot-signals"
@@ -98,6 +98,11 @@ export default {
     };
   },
   methods: {
+    finishTitleEdit(event) {
+      // WebKit can report the IME confirmation key after compositionend.
+      if (event.isComposing || event.keyCode === 229) return;
+      event.target.blur();
+    },
     signalOptions(plot) {
       const options = [];
       let group;

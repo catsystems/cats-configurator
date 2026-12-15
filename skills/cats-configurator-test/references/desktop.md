@@ -1,10 +1,27 @@
 # No-board desktop smoke test
 
-Run `node skills/cats-configurator-test/scripts/check.mjs baseline`. This runs the renderer suite, native Rust suite, release contract, and production frontend build. The Rust handoff tests bind loopback and verify the expected browser origin, token checks, and one successful transfer. If a sandbox denies loopback binds, rerun with access to loopback before treating that as an app failure. Use `npm ci` to provision a fresh checkout.
+On macOS, follow [macOS architecture coverage](#macos-architecture-coverage). On other hosts, run `node skills/cats-configurator-test/scripts/check.mjs baseline`. This runs the renderer suite, native Rust suite, release contract, and production frontend build. The Rust handoff tests bind loopback and verify the expected browser origin, token checks, and one successful transfer. If a sandbox denies loopback binds, rerun with access to loopback before treating that as an app failure. Use `npm ci` to provision a fresh checkout.
+
+## macOS architecture coverage
+
+On Apple Silicon, verify that `arch -x86_64 /usr/bin/uname -m` prints `x86_64` before running Intel binaries under Rosetta. If translation is unavailable, use an Intel Mac for Intel runtime checks. ARM runtime checks require an Apple Silicon Mac.
+
+Run the no-board commands below first with `target=aarch64-apple-darwin` and then with `target=x86_64-apple-darwin`. Run sequentially because both builds share frontend output and a test profile. Verify that `lipo` reports `arm64` and `x86_64` respectively before each launch.
+
+```sh
+CARGO_BUILD_TARGET="$target" node skills/cats-configurator-test/scripts/check.mjs baseline
+CARGO_BUILD_TARGET="$target" npm run build:desktop-test
+lipo -archs "src-tauri/target/desktop-test/$target/debug/cats-configurator"
+CARGO_BUILD_TARGET="$target" npm run test:desktop
+```
+
+Keep the `CARGO_BUILD_TARGET` prefix for additional Rust checks, live Flights runs, and each bench mode's probe and desktop commands. Use the same fixtures, options, and acceptance criteria for both targets. Repeat device writes only within the authorized bench scope.
+
+For package checks, build each target with `npm run build -- --target "$target" -- --locked` or use the matching supplied DMG. Verify each DMG, app signature, executable architecture, and bundled helper. Launch each copy separately and repeat the [manual checks](#package-and-manual-checks) in both. A successful cross-build alone leaves runtime checks unverified.
 
 ## Native WebdriverIO suite
 
-Run these commands from the repository root with Node 24 and the native Tauri build dependencies.
+Use Node 24 and the native Tauri build dependencies. On macOS, use the [target-specific commands](#macos-architecture-coverage) above. On Windows and Linux, run these commands from the repository root.
 
 ```sh
 npm run build:desktop-test
@@ -27,7 +44,7 @@ Launch the requested package on its native host. For a source run with the nativ
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Windows x64 | Use the NSIS installer or an explicitly requested portable test binary. Launch under the normal user account and check the WebView2-rendered window. Check normal and 125–200% scaling when reproducing a display issue.                                                                          |
 | Linux x64   | Test the AppImage or Debian package the user wants to qualify. Apply the repository's AppImage Wayland patch when building locally. Record Wayland or X11, compositor, and display scale. If mounting the AppImage fails, try `--appimage-extract-and-run` and identify which launch path passed. |
-| macOS       | Use the matching Apple Silicon or Intel DMG/app. Test native WKWebView. If Gatekeeper blocks an expected ad-hoc signed build, use the macOS per-app override for the trusted package. Record the architecture actually exercised.                                                                 |
+| macOS       | Test WKWebView in both the Apple Silicon and Intel apps as described in [macOS architecture coverage](#macos-architecture-coverage). If Gatekeeper blocks an expected ad-hoc signed build, use the macOS per-app override for the trusted package.                                                |
 
 With USB devices disconnected, verify these checks in the real window where desktop access is available.
 

@@ -55,6 +55,19 @@ describe("plot layout", () => {
     wrapper.unmount();
   });
 
+  it("keeps the title focused when Enter confirms text composition", async () => {
+    const wrapper = mountEditor(createDefaultUserPlotDefinitions());
+    await click(wrapper, "Customize plots");
+    const title = wrapper.get('input[maxlength="80"]');
+    const blur = vi.spyOn(title.element, "blur");
+    await title.trigger("keydown", { key: "Enter", isComposing: true });
+    await title.trigger("keydown", { key: "Enter", keyCode: 229 });
+    expect(blur).not.toHaveBeenCalled();
+    await title.trigger("keydown", { key: "Enter" });
+    expect(blur).toHaveBeenCalledTimes(1);
+    wrapper.unmount();
+  });
+
   it("keeps an empty layout recoverable and can restore the defaults", async () => {
     const wrapper = mountEditor([]);
     await click(wrapper, "Add plot");
