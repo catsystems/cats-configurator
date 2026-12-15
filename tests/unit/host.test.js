@@ -19,6 +19,21 @@ beforeEach(async () => {
 });
 
 describe("Tauri host bridge", () => {
+  it("passes revision and file identities to the native manual updater", async () => {
+    await window.cats.manual.catalog("previous", true);
+    expect(native.invoke).toHaveBeenLastCalledWith("manual_catalog", {
+      knownRevision: "previous",
+      automatic: true,
+    });
+    const file = {
+      revision: "current",
+      path: "docs/generated/manual.html",
+      sha: "blob",
+    };
+    await window.cats.manual.download(file.revision, file.path, file.sha);
+    expect(native.invoke).toHaveBeenLastCalledWith("manual_download", file);
+  });
+
   it("exposes only firmware selections and streams state with unsubscribe", async () => {
     const request = { deviceId: "device", assetId: 42, safetyConfirmed: true };
     await window.cats.firmware.start(request);

@@ -5,6 +5,7 @@ mod flight_log;
 mod handoff;
 #[cfg(target_os = "macos")]
 mod macos_vega_disk;
+mod manual;
 mod preflight;
 mod profile;
 mod protocol;
@@ -86,9 +87,8 @@ fn is_allowed_external_url(parsed: &url::Url) -> bool {
             Some("catsystems.io") => {
                 parsed.path() == "/flights"
                     || parsed.path().starts_with("/flights/")
-                    || (parsed.path() == "/manual"
-                        && parsed.query().is_none()
-                        && parsed.fragment() == Some("loc-21"))
+                    || parsed.as_str() == "https://catsystems.io/contact"
+                    || parsed.as_str() == "https://catsystems.io/manual#loc-21"
             }
             Some("github.com") => {
                 parsed
@@ -96,7 +96,12 @@ fn is_allowed_external_url(parsed: &url::Url) -> bool {
                     .and_then(|mut segments| segments.next())
                     == Some("catsystems")
             }
-            _ => false,
+            _ => matches!(
+                parsed.as_str(),
+                "https://discord.gg/r7ErmSNvsy"
+                    | "https://git-scm.com/"
+                    | "https://www.python.org/"
+            ),
         }
 }
 
@@ -1393,6 +1398,8 @@ pub fn run() {
                 firmware_cancel,
                 initialize_host,
                 app_open_external,
+                manual::manual_catalog,
+                manual::manual_download,
                 usb_access::app_usb_access_status,
                 usb_access::app_enable_usb_access,
                 app_check_update,
@@ -1501,12 +1508,17 @@ mod tests {
     }
 
     #[test]
-    fn external_links_allow_canonical_flights_vega_manual_and_cats_github() {
+    fn external_links_allow_only_approved_flights_manual_and_community_destinations() {
         for link in [
             "https://catsystems.io/flights",
             "https://catsystems.io/flights/",
             "https://catsystems.io/flights/analyze",
             "https://catsystems.io/manual#loc-21",
+            "https://catsystems.io/contact",
+            "https://discord.gg/r7ErmSNvsy",
+            "https://github.com/catsystems/cats-configurator/issues",
+            "https://git-scm.com/",
+            "https://www.python.org/",
             "https://github.com/catsystems/cats-configurator/releases",
         ] {
             assert!(
@@ -1527,6 +1539,11 @@ mod tests {
             "https://catsystems.io/manual#loc-22",
             "https://catsystems.io/manual?next=/shop#loc-21",
             "https://github.com/other/cats-configurator",
+            "https://discord.gg/another-server",
+            "https://discord.gg/r7ErmSNvsy?next=bad",
+            "https://catsystems.io/contact?next=bad",
+            "https://www.python.org/downloads",
+            "https://git-scm.com.evil.example/",
         ] {
             assert!(
                 !super::is_allowed_external_url(&url::Url::parse(link).unwrap()),

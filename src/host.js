@@ -38,6 +38,12 @@ async function call(command, arguments_ = {}) {
 }
 
 window.cats = {
+  manual: {
+    catalog: (knownRevision, automatic) =>
+      call("manual_catalog", { knownRevision, automatic }),
+    download: (revision, path, sha) =>
+      call("manual_download", { revision, path, sha }),
+  },
   firmware: {
     current: () => call("firmware_current"),
     check: () => call("firmware_check"),

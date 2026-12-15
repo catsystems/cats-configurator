@@ -1,10 +1,15 @@
 import { flushPromises, mount } from "@vue/test-utils";
+import { mdiOpenInNew } from "@mdi/js";
 import { createPinia, setActivePinia } from "pinia";
 import { isProxy, nextTick, reactive } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { VApp } from "vuetify/components";
+import App from "@/App.vue";
+import router from "@/router/index.js";
 import Config from "@/views/Config.vue";
+import Home from "@/views/Home.vue";
 import AppBar from "@/components/AppBar.vue";
+import CommunityLinks from "@/components/CommunityLinks.vue";
 import EditEventActionDialog from "@/components/EditEventActionDialog.vue";
 import AppFooter from "@/components/Footer.vue";
 import FlightLogWorkspace from "@/components/FlightLogWorkspace.vue";
@@ -19,8 +24,9 @@ import UnitSwitch from "@/components/UnitSwitch.vue";
 import vuetify from "@/plugins/vuetify.js";
 import { useAppStore } from "@/store/index.js";
 
+const onDragDropEvent = vi.hoisted(() => vi.fn(async () => () => {}));
 vi.mock("@tauri-apps/api/window", () => ({
-  getCurrentWindow: () => ({ onDragDropEvent: async () => () => {} }),
+  getCurrentWindow: () => ({ onDragDropEvent }),
 }));
 
 describe("renderer state components", () => {
@@ -57,37 +63,235 @@ describe("renderer state components", () => {
     wrapper.unmount();
   });
 
-  it("opens the sidebar Flights link through the native host and reports failures", async () => {
+  it("keeps Flight Logs in navigation and puts CATS Flights under Community & support", async () => {
+    await router.push("/");
     window.cats = {
       app: { openExternal: vi.fn().mockResolvedValue(undefined) },
     };
     const wrapper = mount(NavigationPanel, {
+      props: { items: [{ title: "Flight Logs", link: "/flight-logs" }] },
       global: {
-        plugins: [pinia, vuetify],
+        plugins: [pinia, vuetify, router],
         stubs: {
           VNavigationDrawer: { template: "<aside><slot /></aside>" },
           UnitSwitch: true,
         },
       },
     });
-    const link = wrapper.get("a.flights-link");
-    expect(link.attributes("href")).toBe("https://catsystems.io/flights");
-    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
-    link.element.dispatchEvent(click);
-    await flushPromises();
-    expect(click.defaultPrevented).toBe(true);
+    expect(wrapper.get('a[href="#/flight-logs"]').text()).toBe("Flight Logs");
+    const flights = 'a[href="https://catsystems.io/flights"]';
+    expect(wrapper.find(flights).exists()).toBe(false);
+    await wrapper.get(".community-toggle").trigger("click");
+    const link = wrapper.get(`#community-links ${flights}`);
+    expect(link.text()).toBe("CATS Flights");
+    await link.trigger("click");
     expect(window.cats.app.openExternal).toHaveBeenCalledExactlyOnceWith(
       "https://catsystems.io/flights",
     );
 
-    window.cats.app.openExternal.mockRejectedValue(
-      new Error("Browser could not be opened"),
-    );
-    await link.trigger("click");
-    await flushPromises();
-    expect(useAppStore().snackbar.isVisible).toBe(true);
-    expect(useAppStore().snackbar.message).toBe("Browser could not be opened");
+    expect(router.currentRoute.value.path).toBe("/");
     wrapper.unmount();
+  });
+
+  it("opens the manual and connection guide locally from Home", async () => {
+    await router.push("/");
+    const wrapper = mount(Home, {
+      global: {
+        plugins: [pinia, vuetify, router],
+        stubs: { FlightLogWorkspace: true },
+      },
+    });
+    const guide = wrapper.get(".home-card a");
+    expect(guide.attributes("href")).toBe("#/manual?section=loc-21");
+    await guide.trigger("click");
+    await vi.waitFor(() =>
+      expect(router.currentRoute.value.path).toBe("/manual"),
+    );
+    expect(router.currentRoute.value.query.section).toBe("loc-21");
+    const manual = wrapper.get(".home-manual");
+    expect(manual.attributes("href")).toBe("#/manual");
+    expect(manual.text()).toBe("User manual");
+    await manual.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/manual");
+    expect(wrapper.findAll(".community-links a")).toHaveLength(5);
+    expect(wrapper.get('a[href="https://catsystems.io/contact"]').text()).toBe(
+      "Contact us",
+    );
+    wrapper.unmount();
+  });
+
+  it("guards the sidebar manual like other routes while keeping support available", async () => {
+    await router.push("/");
+    const store = useAppStore();
+    store.changedTab = "config";
+    const wrapper = mount(NavigationPanel, {
+      global: {
+        plugins: [pinia, vuetify, router],
+        stubs: {
+          VNavigationDrawer: { template: "<aside><slot /></aside>" },
+          UnitSwitch: true,
+        },
+      },
+    });
+    const manual = wrapper.get("a.open-manual");
+    expect(manual.attributes("href")).toBe("#/manual");
+    expect(manual.attributes("tabindex")).toBe("-1");
+    await manual.trigger("click");
+    await manual.trigger("keydown", { key: "Enter" });
+    expect(wrapper.emitted("enter-page")).toBeUndefined();
+    expect(store.changedTab).toBe("config");
+    store.changedTab = null;
+    store.setFirmwareSnapshot({ busy: true });
+    await nextTick();
+    expect(manual.attributes("aria-disabled")).toBe("true");
+    const toggle = wrapper.get(".community-toggle");
+    expect(toggle.attributes("aria-expanded")).toBe("false");
+    expect(wrapper.find(".community-links").exists()).toBe(false);
+    await toggle.trigger("click");
+    expect(toggle.attributes("aria-expanded")).toBe("true");
+    expect(wrapper.findAll(".community-links a")).toHaveLength(5);
+    expect(wrapper.get('a[href="https://catsystems.io/contact"]').text()).toBe(
+      "Contact us",
+    );
+    await toggle.trigger("click");
+    expect(wrapper.find(".community-links").exists()).toBe(false);
+
+    store.setFirmwareSnapshot({ busy: false });
+    await nextTick();
+    expect(manual.attributes("tabindex")).toBe("0");
+    await manual.trigger("keydown", { key: "Enter" });
+    await manual.trigger("click");
+    expect(wrapper.emitted("enter-page")).toEqual([["/manual"], ["/manual"]]);
+    await router.push("/manual?section=loc-21");
+    expect(manual.attributes("aria-current")).toBe("page");
+    wrapper.unmount();
+  });
+
+  async function mountAppOnManual() {
+    const listen = () => () => {};
+    const onActive = vi.fn(listen);
+    const onDisconnected = vi.fn(listen);
+    window.cats = {
+      app: { onAlert: listen, usbAccessStatus: async () => null },
+      board: {
+        onActive,
+        onStaticData: listen,
+        onConfig: listen,
+        onConfigSaved: listen,
+      },
+      firmware: { onState: listen, current: async () => null },
+      serial: { onDisconnected, onError: listen, list: async () => [] },
+      flightLog: { clearOnboard: vi.fn() },
+    };
+    await router.push("/manual?section=loc-21");
+    const push = vi.spyOn(router, "push");
+    const wrapper = mount(App, {
+      attachTo: document.body,
+      global: {
+        plugins: [pinia, vuetify, router],
+        stubs: {
+          AppFooter: true,
+          Snackbar: true,
+          UserManual: {
+            props: ["section"],
+            template:
+              '<div class="user-manual"><input :value="section" /></div>',
+          },
+        },
+      },
+    });
+    const [connected] = onActive.mock.calls[0];
+    const [disconnected] = onDisconnected.mock.calls[0];
+    return { wrapper, push, connected, disconnected };
+  }
+
+  it("keeps the reader open when a board connects and disconnects", async () => {
+    const { wrapper, push, connected, disconnected } = await mountAppOnManual();
+    connected(true);
+    expect(useAppStore().active).toBe(true);
+    connected(false);
+    disconnected();
+    await flushPromises();
+    expect(useAppStore().active).toBe(false);
+    expect(push).not.toHaveBeenCalled();
+    expect(router.currentRoute.value.fullPath).toBe("/manual?section=loc-21");
+    wrapper.unmount();
+  });
+
+  it("lets the reader consume Escape before returning focus to the active manual link", async () => {
+    const { wrapper } = await mountAppOnManual();
+    const field = wrapper.get(".user-manual input");
+    expect(field.element.value).toBe("loc-21");
+    field.element.focus();
+    field.element.addEventListener(
+      "keydown",
+      (event) => event.preventDefault(),
+      {
+        once: true,
+      },
+    );
+    await field.trigger("keydown", { key: "Escape" });
+    await new Promise(requestAnimationFrame);
+    expect(document.activeElement).toBe(field.element);
+    await field.trigger("keydown", { key: "Escape" });
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(wrapper.get(".open-manual").element),
+    );
+    wrapper.unmount();
+  });
+
+  it("opens community links through the host and reports browser errors", async () => {
+    const openExternal = vi.fn().mockResolvedValue(undefined);
+    window.cats.app = { openExternal };
+    const wrapper = mount(CommunityLinks, {
+      global: { plugins: [pinia, vuetify] },
+    });
+    for (const link of wrapper.findAll("a")) {
+      expect(link.attributes("aria-label")).toBe(
+        `${link.text()} (opens in browser)`,
+      );
+      const icons = link.findAll("svg path");
+      expect(icons).toHaveLength(2);
+      expect(icons[0].attributes("d")).toMatch(/^M/);
+      expect(icons[1].attributes("d")).toBe(mdiOpenInNew);
+      const click = new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+      });
+      link.element.dispatchEvent(click);
+      expect(click.defaultPrevented).toBe(true);
+      expect(openExternal).toHaveBeenLastCalledWith(link.attributes("href"));
+    }
+    expect(openExternal.mock.calls.flat()).toEqual([
+      "https://catsystems.io/flights",
+      "https://discord.gg/r7ErmSNvsy",
+      "https://github.com/catsystems/cats-configurator",
+      "https://github.com/catsystems/cats-configurator/issues",
+      "https://catsystems.io/contact",
+    ]);
+    openExternal.mockRejectedValueOnce(new Error("Browser unavailable"));
+    await wrapper.get("a").trigger("click");
+    await flushPromises();
+    expect(useAppStore().snackbar.message).toBe("Browser unavailable");
+    wrapper.unmount();
+  });
+
+  it("lets offline users copy the support address without opening a browser", async () => {
+    const wrapper = mount(CommunityLinks, {
+      global: { plugins: [pinia, vuetify] },
+    });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    try {
+      expect(wrapper.text()).toContain("info@catsystems.io");
+      await wrapper.get(".support-email button").trigger("click");
+      expect(writeText).toHaveBeenCalledWith("info@catsystems.io");
+      expect(useAppStore().snackbar.color).toBe("success");
+    } finally {
+      vi.unstubAllGlobals();
+      wrapper.unmount();
+    }
   });
 
   it("toggles the shared unit system through UnitSwitch", async () => {
@@ -715,6 +919,57 @@ describe("renderer state components", () => {
     expect(window.cats.preflight.run).toHaveBeenCalledOnce();
     expect(cachedWrapper.text()).toContain("WARNING");
     cachedWrapper.unmount();
+  });
+
+  it("disposes a pending log drop listener when navigating away from Home", async () => {
+    const registration = Promise.withResolvers();
+    const unsubscribe = vi.fn();
+    onDragDropEvent.mockReturnValueOnce(registration.promise);
+    window.cats.flightLog = {
+      current: vi.fn(),
+      load: vi.fn(),
+      onOnboardChanged: () => () => {},
+      onHandoffState: () => () => {},
+    };
+    const wrapper = mount(FlightLogWorkspace, {
+      global: { plugins: [pinia, vuetify] },
+    });
+    const [drop] = onDragDropEvent.mock.lastCall;
+    wrapper.unmount();
+    drop({ payload: { type: "drop", paths: ["later.cfl"] } });
+    registration.resolve(unsubscribe);
+    await flushPromises();
+    expect(unsubscribe).toHaveBeenCalledOnce();
+    expect(window.cats.flightLog.load).not.toHaveBeenCalled();
+    expect(window.cats.flightLog.current).not.toHaveBeenCalled();
+  });
+
+  it("marks both local and onboard Open in Flights buttons as external", async () => {
+    useAppStore().setActiveState(true);
+    window.cats.flightLog = {
+      current: async () => null,
+      onOnboardChanged: () => () => {},
+      onHandoffState: () => () => {},
+      discoverOnboard: async () => ({
+        status: "ready",
+        logs: [{ id: "onboard", name: "onboard.cfl", size: 1024 }],
+      }),
+    };
+    const wrapper = mount(FlightLogWorkspace, {
+      global: { plugins: [pinia, vuetify], stubs: { PlotLayoutEditor: true } },
+    });
+    await flushPromises();
+    await wrapper.setData({
+      session: { id: "local", name: "local.cfl", flightLog: {} },
+    });
+    const actions = wrapper
+      .findAll("button")
+      .filter((button) => button.text() === "Open in Flights");
+    expect(actions).toHaveLength(2);
+    for (const button of actions) {
+      expect(button.get("svg path").attributes("d")).toBe(mdiOpenInNew);
+    }
+    wrapper.unmount();
   });
 
   it("waits for the onboard read before offering handoff actions", async () => {

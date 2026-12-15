@@ -1,0 +1,281 @@
+{
+  "revision": "76790044c500e6a35086c0c88d6a4d1d44cd4f65",
+  "htmlSha": "9b5c830d7d81b5b458acdee42c1196593d6e6f64",
+  "images": {
+    "docs/images/How To Use/Vega/Vega_HW.jpeg": {
+      "sha": "feb4effddee2df80b46850b852ee185212841033",
+      "file": "Vega_HW.jpeg",
+      "width": 1600,
+      "height": 900
+    },
+    "docs/images/How To Use/Vega/VEGA-Hardware-optimized.png": {
+      "sha": "1ab9bfda7777950a90550e939e2dc58f596e872d",
+      "file": "VEGA-Hardware-optimized.webp",
+      "width": 1800,
+      "height": 4945
+    },
+    "docs/images/Working Principle/Finite_State_Machine.png": {
+      "sha": "770277bb0bfbed9fd4fb30324743362a08353593",
+      "file": "Finite_State_Machine.webp",
+      "width": 2046,
+      "height": 1092
+    },
+    "docs/images/How To Use/Configurator/Configurator_Configuration.png": {
+      "sha": "8c03d88f69fe19c7698ab3ecc1c6e6695bc5eaac",
+      "file": "Configurator_Configuration.webp",
+      "width": 2125,
+      "height": 1250
+    },
+    "docs/images/How To Use/Configurator/Configurator_Events_Timers.png": {
+      "sha": "a2cdfd327e0b2188e12bac9f8ed4b468b5a8839f",
+      "file": "Configurator_Events_Timers.webp",
+      "width": 2125,
+      "height": 1250
+    },
+    "docs/images/How To Use/Configurator/Configurator_Profiles.png": {
+      "sha": "07de5c5b2e5d152e48230b26954bc3e74f69947e",
+      "file": "Configurator_Profiles.webp",
+      "width": 2125,
+      "height": 1250
+    },
+    "docs/images/How To Use/Configurator/Configurator_Preflight.png": {
+      "sha": "440b5724f3902fd4dc8e65070aa50f6051bb462f",
+      "file": "Configurator_Preflight.webp",
+      "width": 2125,
+      "height": 1250
+    },
+    "docs/images/How To Use/Configurator/Configurator_Flight_Logs.png": {
+      "sha": "80be2840e365598fa4d9742186c943c3a606c570",
+      "file": "Configurator_Flight_Logs.webp",
+      "width": 2125,
+      "height": 1250
+    },
+    "docs/images/How To Use/Vega/Mounting_Img.png": {
+      "sha": "7be4edcf18972eff65e07c55d90af832f08e720a",
+      "file": "Mounting_Img.webp",
+      "width": 2180,
+      "height": 5704
+    },
+    "docs/images/How To Use/Vega/StorageVega.png": {
+      "sha": "e0ae42868bb20cee3c1f272bca1a39012c469445",
+      "file": "StorageVega.webp",
+      "width": 1393,
+      "height": 327
+    },
+    "docs/images/How To Use/Beeping_Patterns/Beep-Bootup.png": {
+      "sha": "1d1abed9d9f24c03b7d088804b296f7e7d00037b",
+      "file": "Beep-Bootup.webp",
+      "width": 1475,
+      "height": 392,
+      "audio": "Vega_Bootup.mp3"
+    },
+    "docs/images/How To Use/Beeping_Patterns/Beep-Moving-Ready.png": {
+      "sha": "eaa6eec741093aff92f0a5b3a031154d1440c193",
+      "file": "Beep-Moving-Ready.webp",
+      "width": 1467,
+      "height": 388,
+      "audio": "Vega_Calibrating_to_Ready.mp3"
+    },
+    "docs/images/How To Use/Beeping_Patterns/Beep-Ready.png": {
+      "sha": "85641a02a0d4ef2d93a6327743528dc652d07d9d",
+      "file": "Beep-Ready.webp",
+      "width": 1463,
+      "height": 388,
+      "audio": "Vega_Ready.mp3"
+    },
+    "docs/images/How To Use/Beeping_Patterns/Beep-Testing.png": {
+      "sha": "1b92ed1b44a269dcafcb01a6b137aab47346af87",
+      "file": "Beep-Testing.webp",
+      "width": 1504,
+      "height": 392,
+      "audio": "Vega_Testing_Not_Armed.mp3"
+    },
+    "docs/images/How To Use/Beeping_Patterns/Beep-Testing-Armed.png": {
+      "sha": "6eef821efe4678a6bc42ecf2a62ec28bfe446799",
+      "file": "Beep-Testing-Armed.webp",
+      "width": 1475,
+      "height": 392,
+      "audio": "Vega_Testing_Armed.mp3"
+    },
+    "docs/images/How To Use/Groundstation/Ground_Station.jpg": {
+      "sha": "f72b86ec7e18228fb58d577eabec2ea63eade8d3",
+      "file": "Ground_Station.jpg",
+      "width": 800,
+      "height": 640
+    },
+    "docs/images/How To Use/Groundstation/GS_Main_Menu.png": {
+      "sha": "10d912ca7a48d2cdde2c76e082690e59076255b4",
+      "file": "GS_Main_Menu.webp",
+      "width": 400,
+      "height": 240
+    },
+    "docs/images/How To Use/Groundstation/GS_Live_Telemetry.png": {
+      "sha": "2d31147ddbb7b1d9964232479656ad1ec3b72f34",
+      "file": "GS_Live_Telemetry.webp",
+      "width": 400,
+      "height": 240
+    },
+    "docs/images/How To Use/Groundstation/GS_Live_Downrange.png": {
+      "sha": "55aa219b7ff77ff95ae2894d52065154ab99ad0d",
+      "file": "GS_Live_Downrange.webp",
+      "width": 400,
+      "height": 240
+    },
+    "docs/images/How To Use/Groundstation/GS_Recovery.png": {
+      "sha": "b7d230f4a2d17d4572cd6637389ec2e7c857bafa",
+      "file": "GS_Recovery.webp",
+      "width": 400,
+      "height": 240
+    },
+    "docs/images/How To Use/Groundstation/GS_Recovery_QR.png": {
+      "sha": "3bee394c3bf2fe21e9c941d51a157ff4d20266be",
+      "file": "GS_Recovery_QR.webp",
+      "width": 400,
+      "height": 240
+    },
+    "docs/images/How To Use/Groundstation/GS_Data_Logs.png": {
+      "sha": "83cdbfcbd0c4fbf827ecc78525b2c406c20e8065",
+      "file": "GS_Data_Logs.webp",
+      "width": 400,
+      "height": 240
+    },
+    "docs/images/How To Use/Groundstation/GS_Data_Details.png": {
+      "sha": "35b3baa31cf4453d3facb644a3c3a4315ac3a90f",
+      "file": "GS_Data_Details.webp",
+      "width": 400,
+      "height": 240
+    },
+    "docs/images/How To Use/Groundstation/GS_Sensors_Readings.png": {
+      "sha": "e115663aeaef2f7c753b4dff0a2ae0653cb7d725",
+      "file": "GS_Sensors_Readings.webp",
+      "width": 400,
+      "height": 240
+    },
+    "docs/images/How To Use/Groundstation/GS_Sensors_Orientation.png": {
+      "sha": "3704db0020fcca81ee2dd418279980f46342b9af",
+      "file": "GS_Sensors_Orientation.webp",
+      "width": 400,
+      "height": 240
+    },
+    "docs/images/How To Use/Groundstation/GS_Settings_Telemetry.png": {
+      "sha": "0ebe729e420f49134568ae4edd44cc83fe49774c",
+      "file": "GS_Settings_Telemetry.webp",
+      "width": 400,
+      "height": 240
+    },
+    "docs/images/How To Use/Groundstation/GS_Settings_Preferences.png": {
+      "sha": "183827609e7028e73d476c541ce1abb2b35f6d07",
+      "file": "GS_Settings_Preferences.webp",
+      "width": 400,
+      "height": 240
+    },
+    "docs/images/How To Use/Groundstation/GS_Settings_System.png": {
+      "sha": "f99dbeb05cc360a4dd016d3b3600db2dc5a0cefb",
+      "file": "GS_Settings_System.webp",
+      "width": 400,
+      "height": 240
+    },
+    "docs/images/How To Use/Groundstation/Ground_Station_USB_Streaming.png": {
+      "sha": "e6cbbcf1b19324f21bc43bfc75deaa50b7e28962",
+      "file": "Ground_Station_USB_Streaming.webp",
+      "width": 886,
+      "height": 668
+    },
+    "docs/images/How To Use/Configurator/Configurator_Firmware_Updates.png": {
+      "sha": "15449c6137510758f955d051cafa3e9fe0c2a335",
+      "file": "Configurator_Firmware_Updates.webp",
+      "width": 2125,
+      "height": 1250
+    },
+    "docs/images/How To Use/Software Update/Radio_Settings.png": {
+      "sha": "b66a92a8022d9f81180a2ecbe9ed10f3df83a393",
+      "file": "Radio_Settings.webp",
+      "width": 400,
+      "height": 240
+    },
+    "docs/images/How To Use/Software Update/Radio_Receivers.png": {
+      "sha": "08d8d9b9414a22ceb13159faa696f156075a56fd",
+      "file": "Radio_Receivers.webp",
+      "width": 400,
+      "height": 240
+    },
+    "docs/images/How To Use/Software Update/Radio_File.png": {
+      "sha": "e14b85efede128495838fd3477a904de1f096f25",
+      "file": "Radio_File.webp",
+      "width": 400,
+      "height": 240
+    },
+    "docs/images/How To Use/Software Update/Radio_Confirm.png": {
+      "sha": "2e78bbc0b1c241f90609b5bd02239dbddc9dc160",
+      "file": "Radio_Confirm.webp",
+      "width": 400,
+      "height": 240
+    },
+    "docs/images/How To Use/Software Update/Radio_Progress.png": {
+      "sha": "20534924324541fb98a0ea798b2e2a1bf61f89c9",
+      "file": "Radio_Progress.webp",
+      "width": 400,
+      "height": 240
+    },
+    "docs/images/How To Use/Software Update/Radio_Complete.png": {
+      "sha": "f62d35a939b52d18a7871247c663f5cfb1641c63",
+      "file": "Radio_Complete.webp",
+      "width": 400,
+      "height": 240
+    },
+    "docs/images/Examples/HWSimpleExample.png": {
+      "sha": "c7cc893a419be5c78dab7e8dc62e4c99ffd339c1",
+      "file": "HWSimpleExample.webp",
+      "width": 1776,
+      "height": 676
+    },
+    "docs/images/Examples/HWAdvancedExample.png": {
+      "sha": "9ba67cc9d8c346402f6022147bca1ec2681f4d2d",
+      "file": "HWAdvancedExample.webp",
+      "width": 1776,
+      "height": 676
+    },
+    "docs/images/Testing/GS_Testing_Safety.png": {
+      "sha": "d5382b59cf45dbc668f77c945ac9556eb6422448",
+      "file": "GS_Testing_Safety.webp",
+      "width": 400,
+      "height": 240
+    },
+    "docs/images/Testing/GS_Testing_ReadyToStart.png": {
+      "sha": "706da308c09d46a04e59defc36df9004a743b749",
+      "file": "GS_Testing_ReadyToStart.webp",
+      "width": 400,
+      "height": 240
+    },
+    "docs/images/Testing/GS_Testing_Starting.png": {
+      "sha": "7a51002464eb4a88e9faae8dff4110c492e406b8",
+      "file": "GS_Testing_Starting.webp",
+      "width": 400,
+      "height": 240
+    },
+    "docs/images/Testing/GS_Testing_Events.png": {
+      "sha": "04365bf87c864bef636039362d074f00c8178163",
+      "file": "GS_Testing_Events.webp",
+      "width": 400,
+      "height": 240
+    },
+    "docs/images/Testing/GS_Testing_Confirm.png": {
+      "sha": "0336e8704bd4309ce33d91682b35d765e61e1052",
+      "file": "GS_Testing_Confirm.webp",
+      "width": 400,
+      "height": 240
+    },
+    "docs/images/Working Principle/Software_Overview_Vega.png": {
+      "sha": "ee893c92fa098d7e4fa3abe2f6d6cb2a5c725248",
+      "file": "Software_Overview_Vega.webp",
+      "width": 3008,
+      "height": 1842
+    },
+    "docs/images/Working Principle/fhss.png": {
+      "sha": "a4542f5cb335b50ffe0beaf39d68dde59636744e",
+      "file": "fhss.webp",
+      "width": 2717,
+      "height": 1063
+    }
+  }
+}

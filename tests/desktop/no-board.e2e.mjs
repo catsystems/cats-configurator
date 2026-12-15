@@ -6,6 +6,7 @@ import { readFile, readdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { $, $$, browser } from "@wdio/globals";
 import packageJson from "../../package.json" with { type: "json" };
+import manual from "../../src/assets/manual/manifest.json" with { type: "json" };
 import {
   checkHandoff,
   hostCall,
@@ -180,6 +181,263 @@ describe("Configurator desktop without a board", () => {
     }
   });
 
+  it("offers the same support links on Home and in the collapsed sidebar group", async () => {
+    await browser.setWindowRect(null, null, 1200, 760);
+    await $(navigationToggle).waitForExist({ reverse: true });
+    const toggle = await $(".community-toggle");
+    assert.equal((await $(".home-manual").getText()).trim(), "User manual");
+    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+    assert.equal(
+      await $(
+        '#app-navigation a[href="https://catsystems.io/flights"]',
+      ).isExisting(),
+      false,
+    );
+    await toggle.click();
+    await $("#community-links .support-email").waitForDisplayed();
+    assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+    for (const area of ["main", "#app-navigation"]) {
+      const links = await $(`${area} .community-links`);
+      assert.equal(
+        (
+          await links.$('a[href="https://catsystems.io/contact"]').getText()
+        ).trim(),
+        "Contact us",
+      );
+      assert.deepEqual(
+        await links.$$("a").map((link) => link.getAttribute("href")),
+        [
+          "https://catsystems.io/flights",
+          "https://discord.gg/r7ErmSNvsy",
+          "https://github.com/catsystems/cats-configurator",
+          "https://github.com/catsystems/cats-configurator/issues",
+          "https://catsystems.io/contact",
+        ],
+      );
+      assert.equal(
+        await links.$(".support-email").getText(),
+        "info@catsystems.io",
+      );
+    }
+    await toggle.click();
+    await $("#community-links a").waitForExist({ reverse: true });
+  });
+
+  it("opens the connection guide in the main viewer and focuses its sidebar link on Escape", async () => {
+    await $(".home-card a").click();
+    await browser.waitUntil(() => $(".manual-article #loc-21").isFocused());
+    assert.ok((await browser.getUrl()).endsWith("#/manual?section=loc-21"));
+    assert.equal(await $("main .user-manual").isDisplayed(), true);
+    assert.equal(await $(".v-dialog.v-overlay--active").isExisting(), false);
+    await browser.keys("Escape");
+    await browser.waitUntil(() => $(".open-manual").isFocused());
+    await $("a.app-brand").click();
+    await $(".home-card").waitForDisplayed();
+  });
+
+  it("loads the bundled manual and navigates its contents, search and images offline", async () => {
+    await $(".home-manual").click();
+    await $(".manual-search input").waitForDisplayed();
+    assert.ok((await browser.getUrl()).endsWith("#/manual"));
+    assert.equal(await $(".open-manual").getAttribute("aria-current"), "page");
+    const files = Object.values(manual.images);
+    const media = await browser.execute(() => {
+      const article = document.querySelector(".manual-article");
+      const images = [...article.querySelectorAll("img")];
+      const clips = [...article.querySelectorAll("audio")];
+      return {
+        images: images.length,
+        clips: clips.length,
+        local: [...images, ...clips].every(
+          ({ src }) =>
+            src &&
+            (!/^https?:/i.test(src) ||
+              new URL(src).origin === window.location.origin),
+        ),
+      };
+    });
+    assert.deepEqual(media, {
+      images: files.length,
+      clips: files.filter((file) => file.audio).length,
+      local: true,
+    });
+    await browser.execute(() => {
+      const article = document.querySelector(".manual-article");
+      for (const image of article.querySelectorAll("img"))
+        image.loading = "eager";
+      for (const clip of article.querySelectorAll("audio")) {
+        clip.preload = "metadata";
+        clip.load();
+      }
+    });
+    await browser.waitUntil(
+      () =>
+        browser.execute(() => {
+          const article = document.querySelector(".manual-article");
+          return (
+            [...article.querySelectorAll("img")].every(
+              (img) => img.complete && img.naturalWidth > 0,
+            ) &&
+            [...article.querySelectorAll("audio")].every(
+              (clip) =>
+                clip.controls &&
+                (!clip.canPlayType("audio/mpeg") || clip.readyState > 0),
+            )
+          );
+        }),
+      { timeoutMsg: "A bundled manual image or audio clip did not load" },
+    );
+
+    await $('button[aria-label="Contents"]').click();
+    await $(".manual-contents").$("button=Glossary").click();
+    await browser.waitUntil(() => $(".manual-article #loc-1").isFocused());
+    const divider = await $(".contents-divider");
+    await divider.waitForDisplayed();
+    assert.equal(await divider.getAttribute("aria-orientation"), "vertical");
+    const paneWidth = () =>
+      browser.execute(
+        () => document.querySelector(".manual-contents").clientWidth,
+      );
+    const initial = await paneWidth();
+    await browser.execute((el) => el.focus(), divider);
+    await browser.keys("ArrowLeft");
+    await browser.waitUntil(async () => (await paneWidth()) < initial);
+    await browser.keys("ArrowRight");
+    await browser.waitUntil(async () => (await paneWidth()) === initial);
+    await $(".manual-contents").$("button=Disclaimer").click();
+    await browser.waitUntil(() => $(".manual-article #loc-2").isFocused());
+    assert.equal(await $(".manual-contents").isDisplayed(), true);
+    const search = await $(".manual-search input");
+    await search.click();
+    await search.setValue("CATS Vega");
+    const count = await $(".manual-count");
+    await browser.waitUntil(async () =>
+      /^1 of \d+$/.test(await count.getText()),
+    );
+    const total = Number((await count.getText()).split(" ").at(-1));
+    assert.ok(total > 2);
+    assert.equal(await $(".manual-contents").isDisplayed(), true);
+    const waitForMatch = async (index) => {
+      await browser.waitUntil(
+        async () =>
+          (await count.getText()) === index + " of " + total &&
+          (await browser.execute(() => {
+            const view = document
+              .querySelector(".manual-article")
+              .getBoundingClientRect();
+            const mark = document
+              .querySelector(".manual-match")
+              ?.getBoundingClientRect();
+            return mark && mark.top >= view.top && mark.bottom <= view.bottom;
+          })),
+      );
+    };
+    await waitForMatch(1);
+    const preview = await $(".manual-preview .match-context");
+    const firstPreview = await preview.getText();
+    assert.match(firstPreview, /CATS Vega/i);
+    const first = await $(".manual-article").getProperty("scrollTop");
+    await $('button[aria-label="Previous match"]').click();
+    await waitForMatch(total);
+    assert.notEqual(await preview.getText(), firstPreview);
+    assert.ok((await $(".manual-article").getProperty("scrollTop")) > first);
+    await $('button[aria-label="Next match"]').click();
+    await waitForMatch(1);
+    await search.click();
+    await browser.keys("Enter");
+    await waitForMatch(2);
+    assert.equal(await search.getValue(), "CATS Vega");
+    await $('button[aria-label="All matches"]').click();
+    const result = await $(".manual-results .match-option[aria-current=true]");
+    await result.waitForDisplayed();
+    assert.match(await result.getText(), /CATS Vega/i);
+    await browser.keys("Escape");
+    await $(".manual-results").waitForDisplayed({ reverse: true });
+    assert.equal(await search.getValue(), "CATS Vega");
+    await waitForMatch(2);
+    await $('button[aria-label="All matches"]').click();
+    await $(
+      '.manual-results .match-option[aria-posinset="3"]',
+    ).waitForDisplayed();
+    await $('.manual-results .match-option[aria-posinset="3"]').click();
+    await waitForMatch(3);
+    await $(".manual-results").waitForDisplayed({ reverse: true });
+    await search.click();
+    await browser.keys("Escape");
+    await $(".manual-match").waitForExist({ reverse: true });
+    assert.equal(await $(".manual-preview").isExisting(), false);
+    assert.equal(await search.isFocused(), true);
+
+    const image = await $$(".manual-image")[0];
+    await browser.execute(
+      (button) => button.scrollIntoView({ block: "center" }),
+      image,
+    );
+    await image.click();
+    await $(".manual-zoom img").waitForDisplayed();
+    await browser.keys("Escape");
+    await browser.waitUntil(() => image.isFocused());
+    await $("a.app-brand").click();
+    await $(".home-card").waitForDisplayed();
+  });
+
+  it("keeps search and reading in view on a narrow manual page", async () => {
+    await browser.setWindowRect(null, null, 700, 760);
+    const toggle = await $(navigationToggle);
+    await toggle.waitForDisplayed();
+    await toggle.click();
+    await $(".open-manual").click();
+    await $(".manual-search input").waitForDisplayed();
+    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+    await browser.setWindowRect(null, null, 390, 760);
+    await $('button[aria-label="Contents"] svg').waitForDisplayed();
+    await $('button[aria-label="Contents"]').click();
+    await $(".manual-contents").$("button=Glossary").click();
+    await browser.waitUntil(() => $(".manual-article #loc-1").isFocused());
+    const divider = await $(".contents-divider");
+    assert.equal(await divider.getAttribute("aria-orientation"), "horizontal");
+    const paneHeight = () =>
+      browser.execute(
+        () => document.querySelector(".manual-contents").clientHeight,
+      );
+    const initial = await paneHeight();
+    await browser.execute((el) => el.focus(), divider);
+    await browser.keys("ArrowDown");
+    await browser.waitUntil(async () => (await paneHeight()) > initial);
+    await browser.keys("ArrowUp");
+    await browser.waitUntil(async () => (await paneHeight()) === initial);
+    const field = await $(".manual-search input");
+    await field.setValue("flight");
+    await $(".manual-match").waitForDisplayed();
+    await $(".manual-preview mark").waitForDisplayed();
+    await $('button[aria-label="Next match"]').click();
+    await browser.waitUntil(async () =>
+      (await $(".manual-count").getText()).startsWith("2 of "),
+    );
+    assert.ok(
+      await browser.execute(() => {
+        const header = document.querySelector(".manual-header");
+        const text = document.querySelector(".manual-article");
+        return (
+          header.scrollWidth <= header.clientWidth &&
+          text.clientHeight > 100 &&
+          document.documentElement.scrollWidth <= window.innerWidth
+        );
+      }),
+    );
+    await field.click();
+    await browser.keys("Escape");
+    await $(".manual-match").waitForExist({ reverse: true });
+    assert.equal(await $(".manual-contents").isDisplayed(), true);
+    await browser.keys("Escape");
+    await $(".manual-contents").waitForExist({ reverse: true });
+    await browser.keys("Escape");
+    await browser.waitUntil(() => $(".open-manual").isFocused());
+    await browser.keys("Escape");
+    await browser.waitUntil(() => toggle.isFocused());
+    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+  });
+
   it("reflows the window and opens the offline Ground Station radio guide", async () => {
     await browser.setWindowRect(null, null, 700, 760);
     const toggle = await $(navigationToggle);
@@ -226,15 +484,16 @@ describe("Configurator desktop without a board", () => {
         .map((el) =>
           el === units
             ? "units"
-            : (el.getAttribute("href") ?? el.innerText.trim()),
+            : (el.getAttribute("href") ?? el.textContent.trim()),
         );
     });
     const setup = await hostCall("app", "usbAccessStatus");
     assert.deepEqual(order, [
       "#/flight-logs",
       "#/firmware",
-      "https://catsystems.io/flights",
       ...(setup && !setup.installed ? ["Enable CATS USB access"] : []),
+      "#/manual",
+      "Community & support",
       "units",
     ]);
   });

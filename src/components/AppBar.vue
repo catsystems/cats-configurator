@@ -181,7 +181,12 @@ export default {
         const browsingVegaLogs =
           this.$route.path === "/flight-logs" &&
           navigator.userAgent.includes("Macintosh");
-        if (!this.firmwareBusy && !browsingVegaLogs) this.$router.push("/");
+        if (
+          !this.firmwareBusy &&
+          !browsingVegaLogs &&
+          this.$route.path !== "/manual"
+        )
+          this.$router.push("/");
       }),
     );
     void this.getPorts();

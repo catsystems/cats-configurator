@@ -13,6 +13,14 @@ const routes = [
     component: () => import("../views/Home.vue"),
   },
   {
+    path: "/manual",
+    name: "UserManual",
+    component: () => import("../components/UserManual.vue"),
+    props: ({ query }) => ({
+      section: typeof query.section === "string" ? query.section : "",
+    }),
+  },
+  {
     path: "/config",
     name: "Config",
     meta: { requiresBoard: true },
