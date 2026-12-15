@@ -25,6 +25,33 @@ read-only. Configurator reads the selected log directly from the drive.
 If a previous version of the helper is installed, choose **Upgrade Vega log
 access** and approve the upgrade once.
 
+## Offline manual and support
+
+Open **User manual** on the welcome page or in the sidebar to read it in
+the main workspace. The complete manual, figures and audio examples work
+offline from the first launch. **Contents** stays open as you move between
+chapters. Drag the divider to resize the list, or focus it and use the
+arrow keys. Double-click the divider to restore the default size. In narrow
+windows the list sits above the text.
+
+Press Cmd+F on macOS or Ctrl+F on Windows and Linux to search. The first
+match is highlighted as you type. A preview shows its section and
+surrounding text. Use the arrows next to the match count or press Enter
+and Shift+Enter to move forward and back. Select **All matches** to
+preview other passages and jump to one. Escape clears the search.
+Select an image to enlarge it.
+
+**Community & support** includes CATS Flights, Discord, GitHub, issue
+reporting, the contact form and a support email address you can copy
+offline. **Flight Logs** stays available in the main navigation for
+working with local files.
+
+Configurator checks for manual changes in the background when online, once
+a day after a successful check. Choose **Available offline** in the reader
+to check immediately. The reader keeps your place while an update downloads.
+Reopen it to see the new edition. An interrupted update leaves the previous
+edition available.
+
 ## Requirements
 
 - Node.js 24.22.1 or newer within Node.js 24 LTS and npm 11 or newer
@@ -65,6 +92,24 @@ npm start
 npm installs the renderer dependencies and invokes the Tauri CLI. Cargo builds
 the native backend and shell. `npm run dev` runs only the Vite server; use
 `npm start` to launch the working desktop app with its native host.
+
+### Refresh the bundled manual
+
+Normal builds use the files checked into `src/assets/manual`. To refresh them,
+run `npm run manual:bundle -- <commit-sha>` with a full commit ID from
+[cats-embedded](https://github.com/catsystems/cats-embedded/tree/main/docs).
+Review the generated manifest, text and media together. The importer keeps
+the original HTML and Git file IDs and converts PNGs to lossless WebP when
+smaller. It also bundles five audio examples from the
+[CATS website](https://catsystems.io/manual). These clips are refreshed with
+the app because they are separate from the documentation repository.
+
+The native updater checks the repository's `main` revision over HTTPS. When
+the revision changes, it compares the Git tree against the local file IDs
+and verifies each changed file against that revision. The reader accepts a
+limited set of document elements, resolves images locally and saves the
+complete change in one IndexedDB transaction. The bundled copy remains
+available if the cache cannot be read.
 
 ## Verification
 

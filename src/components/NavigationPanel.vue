@@ -46,19 +46,6 @@
           @keydown.enter.exact.prevent="enterPage(item)"
         />
         <v-list-item
-          class="flights-link"
-          tabindex="0"
-          :href="flightsUrl"
-          target="_blank"
-          rel="noreferrer"
-          @click.prevent="openFlights"
-        >
-          <template #title>
-            <span>Flights</span>
-            <span class="flights-link__arrow" aria-hidden="true">&nearr;</span>
-          </template>
-        </v-list-item>
-        <v-list-item
           v-if="usbSetupAvailable"
           title="Enable CATS USB access"
           :disabled="firmwareBusy"
@@ -67,6 +54,41 @@
         />
       </v-list>
     </v-card>
+    <div class="help-shortcuts mx-2 mb-3">
+      <v-divider class="mb-2" />
+      <v-list-item
+        class="open-manual"
+        nav
+        density="compact"
+        min-height="40"
+        prepend-icon="mdi-book-open-page-variant"
+        prepend-gap="10"
+        title="User manual"
+        :to="manual.link"
+        :disabled="isItemDisabled(manual)"
+        :tabindex="isItemDisabled(manual) ? -1 : 0"
+        @click.prevent="enterPage(manual)"
+        @keydown.enter.exact.prevent="enterPage(manual)"
+      />
+      <button
+        type="button"
+        class="community-toggle"
+        aria-controls="community-links"
+        :aria-expanded="communityOpen"
+        @click="communityOpen = !communityOpen"
+      >
+        <v-icon icon="mdi-forum-outline" size="20" />
+        Community &amp; support
+        <v-icon
+          :icon="communityOpen ? 'mdi-chevron-up' : 'mdi-chevron-down'"
+          size="20"
+          class="ml-auto"
+        />
+      </button>
+      <div id="community-links">
+        <CommunityLinks v-if="communityOpen" class="ml-3" />
+      </div>
+    </div>
     <UnitSwitch class="unit-switch mb-2" />
     <v-select
       v-model="themePreference"
@@ -90,7 +112,7 @@
 </template>
 
 <script>
-import { mapActions, mapState } from "pinia";
+import { mapState } from "pinia";
 import { useAppStore } from "@/store";
 import {
   navigationTheme,
@@ -101,12 +123,13 @@ import { getConfigs } from "@/services/configService";
 import { getEvents } from "@/services/eventService";
 import { getTimers } from "@/services/timerService";
 import { getLogData } from "@/services/logService";
-import { CATS_FLIGHTS_HOME_URL } from "@/shared/flights";
+import CommunityLinks from "./CommunityLinks.vue";
 import UnitSwitch from "./UnitSwitch.vue";
 
 export default {
   name: "NavigationPanel",
   components: {
+    CommunityLinks,
     UnitSwitch,
   },
   props: {
@@ -124,14 +147,14 @@ export default {
   },
   data() {
     return {
-      flightsUrl: CATS_FLIGHTS_HOME_URL,
+      manual: { link: "/manual" },
+      communityOpen: false,
     };
   },
   computed: {
     ...mapState(useAppStore, ["active", "changedTab", "firmwareBusy"]),
   },
   methods: {
-    ...mapActions(useAppStore, ["showErrorSnackbar"]),
     isItemDisabled(item) {
       return (
         this.firmwareBusy ||
@@ -141,13 +164,6 @@ export default {
     },
     enterPage(item) {
       if (!this.isItemDisabled(item)) this.$emit("enter-page", item.link);
-    },
-    async openFlights() {
-      try {
-        await window.cats.app.openExternal(this.flightsUrl);
-      } catch (error) {
-        this.showErrorSnackbar(error.message);
-      }
     },
     discard() {
       switch (this.changedTab) {
@@ -216,8 +232,25 @@ export default {
   text-underline-offset: 3px;
 }
 
-.flights-link__arrow {
-  margin-inline-start: 3px;
+.help-shortcuts button {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  text-align: left;
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.help-shortcuts button:hover {
+  background: rgb(var(--v-theme-surface-light));
 }
 
 .unit-switch {

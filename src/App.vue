@@ -83,7 +83,8 @@ export default {
   mounted() {
     // Selects can close their menus before Escape bubbles up to the document.
     document.addEventListener("keydown", this.onEscape, true);
-    if (this.$route.path !== "/") this.$router.push("/");
+    if (this.$route.path !== "/" && this.$route.path !== "/manual")
+      this.$router.push("/");
 
     this.subscriptions.push(
       window.cats.firmware.onState((snapshot) => {
@@ -105,6 +106,7 @@ export default {
             navigator.userAgent.includes("Macintosh");
           if (
             this.$route.name !== "Config" &&
+            this.$route.path !== "/manual" &&
             !showingRecovery &&
             !browsingVegaLogs
           )
@@ -170,7 +172,10 @@ export default {
       else this.focusNavigation();
     },
     async enterPage(path) {
-      if (this.$route.path !== path) {
+      // Selecting the manual again clears a deep link to the connection guide.
+      const current =
+        path === "/manual" ? this.$route.fullPath : this.$route.path;
+      if (current !== path) {
         const failure = await this.$router.push(path);
         if (failure) return;
       }
@@ -254,6 +259,11 @@ export default {
         !this.$refs.page.$el.contains(event.target)
       ) {
         return;
+      }
+      if (event.target.closest?.(".user-manual")) {
+        // Let the reader dismiss search or contents before leaving the page.
+        await new Promise(requestAnimationFrame);
+        if (event.defaultPrevented) return;
       }
       await this.focusNavigation();
     },

@@ -15,3 +15,9 @@ application.use(createPinia());
 application.use(router);
 application.use(vuetify);
 application.mount("#app");
+
+// Keep the manual and update checks off the startup path.
+setTimeout(async () => {
+  const { scheduleManualUpdates } = await import("./modules/userManual.js");
+  scheduleManualUpdates();
+}, 10000);

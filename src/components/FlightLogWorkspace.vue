@@ -64,7 +64,8 @@
                     :disabled="Boolean(busyLogId || deletingLogId)"
                     @click="openOnboardInFlights(log)"
                   >
-                    Open in Flights &nearr;
+                    Open in Flights
+                    <v-icon icon="mdi-open-in-new" size="14" class="ms-1" />
                   </v-btn>
                   <v-btn
                     size="small"
@@ -129,7 +130,8 @@
                 color="primary"
                 @click="openInFlights({ sessionId: session.id })"
               >
-                Open in Flights &nearr;
+                Open in Flights
+                <v-icon icon="mdi-open-in-new" size="14" class="ms-1" />
               </v-btn>
               <v-btn
                 variant="outlined"
@@ -282,7 +284,11 @@ export default {
     },
   },
   async mounted() {
+    let disposed = false;
     this.subscriptions.push(
+      () => {
+        disposed = true;
+      },
       window.cats.flightLog.onOnboardChanged((result) =>
         this.applyOnboardResult(result),
       ),
@@ -290,22 +296,26 @@ export default {
         this.applyHandoffState(state),
       ),
     );
-    this.subscriptions.push(
-      await getCurrentWindow().onDragDropEvent(({ payload }) => {
-        if (payload.type === "over") this.dragover = true;
-        if (payload.type === "leave") this.dragover = false;
-        if (payload.type === "drop") {
-          this.dragover = false;
-          const flightLogs = payload.paths.filter((path) =>
-            path.toLowerCase().endsWith(".cfl"),
-          );
-          if (flightLogs.length === 1)
-            void this.loadFlightLogPath(flightLogs[0]);
-        }
-      }),
-    );
+    // Registration spans several IPC calls. A page we already left must
+    // never open the same drop and replace the active page's log session.
+    const unlisten = await getCurrentWindow().onDragDropEvent(({ payload }) => {
+      if (disposed) return;
+      if (payload.type === "over") this.dragover = true;
+      if (payload.type === "leave") this.dragover = false;
+      if (payload.type === "drop") {
+        this.dragover = false;
+        const flightLogs = payload.paths.filter((path) =>
+          path.toLowerCase().endsWith(".cfl"),
+        );
+        if (flightLogs.length === 1) void this.loadFlightLogPath(flightLogs[0]);
+      }
+    });
+    if (disposed) return unlisten();
+    this.subscriptions.push(unlisten);
     const current = await window.cats.flightLog.current();
+    if (disposed) return;
     if (current) await this.setSession(current);
+    if (disposed) return;
     if (this.browseAttached) {
       this.subscriptions.push(
         window.cats.flightLog.onVegaChanged((attached) => {

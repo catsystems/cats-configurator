@@ -5,17 +5,29 @@
         <v-card class="home-card">
           <v-card-title>Welcome to the CATS configurator</v-card-title>
           <v-card-text>
-            <p>
-              Connect your board and get started. <br />
-              If you are having issues connecting, please refer to the getting
-              started guide in the
-              <a
-                href="https://catsystems.io/manual#loc-21"
-                @click.prevent="openDocumentation"
-              >
-                CATS User Manual
-              </a>
+            <p>Connect your board and get started.</p>
+            <p class="mt-2">
+              Need help connecting?
+              <router-link to="/manual?section=loc-21">
+                Open the connection guide
+              </router-link>
             </p>
+          </v-card-text>
+        </v-card>
+      </v-col>
+    </v-row>
+    <v-row>
+      <v-col>
+        <v-card>
+          <v-card-title>Help &amp; community</v-card-title>
+          <v-card-text>
+            <router-link class="home-manual" to="/manual">
+              <v-icon icon="mdi-book-open-page-variant" size="22" />
+              User manual
+              <v-icon icon="mdi-chevron-right" size="18" />
+            </router-link>
+            <v-divider class="mx-2 mt-1 mb-2" />
+            <CommunityLinks />
           </v-card-text>
         </v-card>
       </v-col>
@@ -25,17 +37,14 @@
 </template>
 
 <script>
+import CommunityLinks from "@/components/CommunityLinks.vue";
 import FlightLogWorkspace from "@/components/FlightLogWorkspace.vue";
 
 export default {
   name: "Home",
   components: {
+    CommunityLinks,
     FlightLogWorkspace,
-  },
-  methods: {
-    openDocumentation(event) {
-      return window.cats.app.openExternal(event.currentTarget.href);
-    },
   },
 };
 </script>
@@ -44,5 +53,22 @@ export default {
 .home-card :deep(.v-card-title) {
   min-height: 56px;
   white-space: normal;
+}
+
+.home-manual {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: rgb(var(--v-theme-on-surface));
+  font-size: 15px;
+  font-weight: 600;
+  padding-inline: 6px 8px;
+  border-radius: 4px;
+}
+
+.home-manual:is(:hover, :focus-visible) {
+  background: rgb(var(--v-theme-surface-light));
 }
 </style>
