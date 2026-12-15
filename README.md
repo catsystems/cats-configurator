@@ -27,8 +27,8 @@ access** and approve the upgrade once.
 
 ## Requirements
 
-- Node.js 24.15 or newer (within Node.js 24 LTS) and npm 11 or newer
-- Current stable Rust with Cargo
+- Node.js 24.22.1 or newer within Node.js 24 LTS and npm 11 or newer
+- Stable Rust 1.94 or newer with Cargo
 - Windows: the Microsoft C++ build tools and WebView2
 - macOS: Xcode command-line tools (the app uses WKWebView)
 - Linux: WebKitGTK 4.1 and the native build dependencies below
@@ -37,7 +37,7 @@ access** and approve the upgrade once.
 On Debian or Ubuntu:
 
 ```sh
-sudo apt-get install libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libudev-dev patchelf xdg-utils
+sudo apt-get install build-essential libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libudev-dev libssl-dev pkg-config patchelf xdg-utils
 ```
 
 Linux users need access to the Vega serial device. The Debian and Arch packages
@@ -78,6 +78,26 @@ For the native no-board smoke suite, run `npm run build:desktop-test` followed b
 `npm run test:desktop`. CI runs it on Windows, Linux, and macOS. See the
 [desktop test procedure](skills/cats-configurator-test/references/desktop.md#native-webdriverio-suite)
 for the Linux virtual display command and the checks that need a physical bench.
+
+The desktop test build pins the WebdriverIO Tauri service and its embedded
+driver to the 2.0 preview series. The 1.x service requires WebdriverIO 9 and
+its Rust driver conflicts with Tauri 2.13's GTK bindings. These packages are
+only used for desktop tests. The npm overrides keep the test tools on patched
+versions of `css-what`, `glob`, and `minimatch`. Cheerio also uses the newer
+`encoding-sniffer` to avoid the deprecated `whatwg-encoding` package.
+
+CI checks both lockfiles before packaging. It blocks known Rust vulnerabilities
+and high or critical npm findings, including development dependencies bundled
+in the renderer. RustSec maintenance warnings remain visible. To run these
+checks locally, install `cargo-audit` with `cargo install cargo-audit --locked`
+and run both commands from the repository root.
+
+```sh
+cargo audit --file src-tauri/Cargo.lock
+npm audit --include=dev --audit-level=high
+```
+
+Run the remaining checks with the project dependencies installed.
 
 ```sh
 npm run lint

@@ -1,4 +1,5 @@
 import { EVENT_SETTINGS } from "./settings.js";
+import { palettes } from "../shared/palette.js";
 import { getDisplayValue, getUnitLabel } from "../utils/unitConversions.js";
 
 export const PLOT_SIGNAL_DEFINITIONS = [
@@ -274,29 +275,34 @@ function displayRows(rows, key, [start, end], eventTimes) {
   return sampled;
 }
 
+function plotTheme(palette, events) {
+  return {
+    background: palette.surface,
+    text: palette.text,
+    muted: palette.muted,
+    grid: palette.border,
+    zero: palette.borderStrong,
+    events,
+    traces: [palette.accentText, palette.blue, palette.green],
+    bands: [palette.surfaceRaised, palette.surfaceSoft],
+    bars: [palette.surfaceSoft, palette.border],
+  };
+}
+
+// Keep the dotted event markers distinct from the signal traces.
 const themes = {
-  dark: {
-    background: "#111214",
-    text: "#e8e9eb",
-    muted: "#a2a6ad",
-    grid: "#282b30",
-    zero: "#3a3e45",
-    events: { 2: "#ff958d", 3: "#f5c46c", 4: "#cba5ff", 5: "#65dcec" },
-    traces: ["#ffa726", "#79b8ff", "#8fd694"],
-    bands: ["#1a1c1e", "#242729"],
-    bars: ["#282c2e", "#373c3e"],
-  },
-  light: {
-    background: "#ffffff",
-    text: "#242629",
-    muted: "#74787f",
-    grid: "#e2e0da",
-    zero: "#bbb8b0",
-    events: { 2: "#b33d37", 3: "#9b6212", 4: "#7441b2", 5: "#006f81" },
-    traces: ["#bd5f00", "#2468a9", "#2f7d4c"],
-    bands: ["#f4f5f4", "#e9eceb"],
-    bars: ["#e6e9e6", "#d6dbd9"],
-  },
+  dark: plotTheme(palettes.dark, {
+    2: "#ff958d",
+    3: "#f5c46c",
+    4: "#cba5ff",
+    5: "#65dcec",
+  }),
+  light: plotTheme(palettes.light, {
+    2: "#b33d37",
+    3: "#9b6212",
+    4: "#7441b2",
+    5: "#006f81",
+  }),
 };
 
 const phaseNames = [
@@ -451,6 +457,27 @@ function addEvents(log, range, colors, shapes, data) {
   }
 }
 
+// Plotly cannot draw a line through a single point between gaps. Mark only
+// those points, leaving continuous sections as lines even in sparse logs.
+function traceStyle(y, color, index) {
+  if (!y.some((value, i) => value != null && y[i - 1] != null)) {
+    return { mode: "markers", marker: { color, size: 7 } };
+  }
+  const line = {
+    color,
+    width: 1.6,
+    dash: index < 3 ? "solid" : index < 6 ? "dash" : "dot",
+  };
+  const isolated = (value, i) =>
+    value != null && y[i - 1] == null && y[i + 1] == null;
+  if (!y.some(isolated)) return { mode: "lines", line };
+  return {
+    mode: "lines+markers",
+    line,
+    marker: { color, size: y.map((value, i) => (isolated(value, i) ? 7 : 0)) },
+  };
+}
+
 export function buildUserPlot(
   log,
   definition,
@@ -474,23 +501,17 @@ export function buildUserPlot(
         eventTimes,
       );
       const color = colors.traces[index % colors.traces.length];
+      const y = rows.map((row) =>
+        displayValue(row[traceName], axisKind, units),
+      );
       return {
         type: "scatter",
-        ...(rows.length === 1
-          ? { mode: "markers", marker: { color, size: 7 } }
-          : {
-              mode: "lines",
-              line: {
-                color,
-                width: 1.6,
-                dash: index < 3 ? "solid" : index < 6 ? "dash" : "dot",
-              },
-            }),
+        ...traceStyle(y, color, index),
         uid: id,
         name: label,
         yaxis: axisKind === primary ? "y" : "y2",
         x: rows.map((row) => row.ts),
-        y: rows.map((row) => displayValue(row[traceName], axisKind, units)),
+        y,
         hovertemplate: `<b>${label}</b><br>%{y:.2f} ${unit(axisKind, units)}<extra></extra>`,
       };
     },

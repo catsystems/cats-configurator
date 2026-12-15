@@ -1,9 +1,8 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { browser } from "@wdio/globals";
 
-const root = fileURLToPath(new URL("../../", import.meta.url));
+const root = join(import.meta.dirname, "../..");
 const results = join(root, "test-results", "desktop");
 const binary =
   process.platform === "win32" ? "cats-configurator.exe" : "cats-configurator";

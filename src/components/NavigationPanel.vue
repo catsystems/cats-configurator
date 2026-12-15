@@ -1,6 +1,7 @@
 <template>
   <v-navigation-drawer
     id="app-navigation"
+    disable-resize-watcher
     :model-value="modelValue"
     :mobile="compact"
     :retain-focus="compact"
@@ -16,13 +17,13 @@
       density="compact"
       variant="tonal"
       type="info"
-      class="mx-2 mt-2 text-caption"
+      class="mx-2 mt-2 text-body-small"
     >
       Connect a Vega to use board tools.
     </v-alert>
     <v-alert
       v-if="changedTab"
-      class="unsaved-alert mx-2 mt-2 text-caption"
+      class="unsaved-alert mx-2 mt-2 text-body-small"
       density="compact"
       variant="tonal"
       type="warning"
@@ -62,7 +63,7 @@
           title="Enable CATS USB access"
           :disabled="firmwareBusy"
           :tabindex="firmwareBusy ? -1 : 0"
-          @click="$emit('open-usb-access')"
+          @click="$emit('open-usb-access', $event.currentTarget)"
         />
       </v-list>
     </v-card>
@@ -183,46 +184,33 @@ export default {
 }
 
 .navigation-panel :deep(.v-list-item--active) {
-  background: rgba(var(--v-theme-primary), 0.14);
+  background: rgba(var(--v-accent-soft));
+  color: rgb(var(--v-theme-accent-text));
+  box-shadow: inset 3px 0 rgb(var(--v-theme-primary));
 }
 
 .navigation-panel :deep(.v-list-item--active .v-list-item__overlay) {
   opacity: 0;
 }
 
-.navigation-panel.v-theme--light {
-  border-inline-end-color: #dfded9;
-}
-
-.navigation-panel.v-theme--light :deep(.v-list-item--active) {
-  background: #fff2e3;
-  color: #22252b !important;
-  box-shadow: inset 3px 0 #ff880a;
-}
-
-.navigation-panel.v-theme--light
-  :deep(.v-list-item--active .v-list-item-title) {
+.navigation-panel :deep(.v-list-item--active .v-list-item-title) {
   font-weight: 600;
 }
 
-.navigation-panel.v-theme--light .unit-switch :deep(.v-icon.text-primary) {
-  color: #666c76 !important;
+.navigation-panel .unsaved-alert {
+  background: rgba(var(--v-accent-soft));
+  color: rgb(var(--v-theme-on-surface));
 }
 
-.navigation-panel.v-theme--light .unsaved-alert {
-  background: #fff5df;
-  color: #28282b !important;
-}
-
-.navigation-panel.v-theme--light .unsaved-alert :deep(.v-alert__underlay) {
+.navigation-panel .unsaved-alert :deep(.v-alert__underlay) {
   opacity: 0;
 }
 
-.navigation-panel.v-theme--light .unsaved-alert :deep(.v-icon) {
-  color: #eb7700;
+.navigation-panel .unsaved-alert :deep(.v-icon) {
+  color: rgb(var(--v-theme-warning));
 }
 
-.navigation-panel.v-theme--light .unsaved-alert .v-btn {
+.navigation-panel .unsaved-alert .v-btn {
   font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 3px;

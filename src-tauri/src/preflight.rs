@@ -1,6 +1,5 @@
 use std::collections::{HashMap, HashSet};
 
-use chrono::Utc;
 use serde_json::{Value, json};
 
 use crate::error::HostError;
@@ -596,7 +595,7 @@ pub fn build_report(snapshot: &Value) -> Result<Value, HostError> {
     let ready_count = checks.len() - warning_count;
     Ok(json!({
         "status": if warning_count > 0 { "WARNING" } else { "READY" },
-        "generatedAt": Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+        "generatedAt": crate::utc_timestamp(),
         "board": snapshot["board"].clone(),
         "summary": { "warningCount": warning_count, "readyCount": ready_count },
         "checks": checks,

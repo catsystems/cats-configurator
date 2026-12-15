@@ -14,19 +14,18 @@ depends=(
   'libcrypto.so=3-64' 'libgcc' 'libsoup3' 'libssl.so=3-64' 'systemd'
   'webkit2gtk-4.1' 'xdg-utils'
 )
-makedepends=('cargo' 'nodejs-lts-krypton' 'npm' 'pkgconf')
+makedepends=('cargo' 'nodejs-lts-krypton>=24.22.1' 'npm' 'pkgconf')
 checkdepends=('desktop-file-utils')
 options=('!debug')
 
 build() {
   cd "$_checkout"
-  node -e 'if (process.versions.node.split(".")[0] !== "24") throw Error("Use Node.js 24 to build Configurator")'
   # Use Arch's compatibility package when the system OpenSSL is newer than 3.
   # Omarchy's OpenSSL 3 package supplies the same library ABI in /usr/lib.
   if [[ -f /usr/lib/openssl-3/pkgconfig/openssl.pc ]]; then
     export PKG_CONFIG_PATH="/usr/lib/openssl-3/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
   fi
-  npm ci --no-audit
+  npm ci --engine-strict --no-audit
   CARGO_TARGET_DIR="$_checkout/src-tauri/target" npm run build -- --no-bundle -- --locked
 }
 

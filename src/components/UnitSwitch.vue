@@ -1,6 +1,6 @@
 <template>
   <v-container class="py-0">
-    <v-row align="center" justify="start">
+    <v-row class="align-center justify-start">
       <v-col cols="auto">
         <v-switch
           v-model="useImperialUnitsState"
@@ -14,7 +14,7 @@
       </v-col>
       <v-tooltip location="top">
         <template #activator="{ props }">
-          <v-icon color="primary" v-bind="props">
+          <v-icon color="muted" v-bind="props">
             mdi-information-variant-box-outline
           </v-icon>
         </template>
@@ -51,18 +51,6 @@ export default {
 </script>
 
 <style scoped>
-.v-input--switch.mt-0 {
-  margin-top: 0 !important;
-}
-
-.v-input--switch.pt-0 {
-  padding-top: 0 !important;
-}
-
-.v-input--switch .v-label {
-  margin-right: 8px;
-}
-
 .unit-switch :deep(.v-switch__track) {
   opacity: 0.72;
 }
@@ -73,8 +61,11 @@ export default {
 }
 
 .unit-switch :deep(.v-switch__thumb) {
-  color: white !important;
-  background-color: white !important;
+  background-color: rgb(var(--v-theme-surface));
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.38);
+}
+
+.unit-switch--active :deep(.v-switch__thumb) {
+  background-color: rgb(var(--v-theme-on-primary));
 }
 </style>

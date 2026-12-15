@@ -64,10 +64,7 @@ impl SerialTranscript {
         if let Some(file) = self.file.lock().unwrap().as_mut() {
             let _ = std::io::Write::write_fmt(
                 file,
-                format_args!(
-                    "{} {direction} {message}\n",
-                    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
-                ),
+                format_args!("{} {direction} {message}\n", crate::utc_timestamp()),
             );
         }
     }

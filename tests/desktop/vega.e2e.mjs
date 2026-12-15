@@ -58,7 +58,7 @@ async function reconnectVega(identity) {
 }
 
 async function rebootVega(identity) {
-  const error = await browser.executeAsync((path, done) => {
+  await browser.execute(async (path) => {
     const { serial } = window.cats;
     let disconnected = false;
     const unsubscribe = serial.onDisconnected(() => {
@@ -79,17 +79,13 @@ async function rebootVega(identity) {
     const request = serial.send("reboot").catch((failure) => {
       if (failure.code !== "board_timeout") throw failure;
     });
-    Promise.all([request, waitForPortRemoval()])
-      .then(async () => {
-        if (!disconnected) await serial.disconnect();
-      })
-      .then(
-        () => done(null),
-        (failure) => done(failure.message),
-      )
-      .finally(unsubscribe);
+    try {
+      await Promise.all([request, waitForPortRemoval()]);
+      if (!disconnected) await serial.disconnect();
+    } finally {
+      unsubscribe();
+    }
   }, vegaPath);
-  assert.equal(error, null);
   await reconnectVega(identity);
 }
 
@@ -122,9 +118,9 @@ describe("Configurator desktop with the test Vega", () => {
       },
     );
     assert.match(await footer.getText(), /CATS Vega/);
-    await $(".config-card").waitForDisplayed();
+    await $(".v-card-title=General").waitForDisplayed();
     await openPage("/events");
-    await $(".event-column-card").waitForDisplayed();
+    await $(".event-column-card:first-child").waitForDisplayed();
     await openPage("/profiles");
     const profile = await $(".profile-summary");
     await profile.waitForDisplayed();
@@ -250,7 +246,7 @@ describe("Configurator desktop with the test Vega", () => {
       assert.equal(await submit.isEnabled(), false);
       if (!installVersion) {
         await dialog.$("button=Back").click();
-        await dialog.waitForDisplayed({ reverse: true });
+        await dialog.waitForExist({ reverse: true });
         return;
       }
 
@@ -313,7 +309,9 @@ describe("Configurator desktop with the test Vega", () => {
     const current = await $(".current-log-heading");
     await current.waitForDisplayed();
     assert.ok((await current.getText()).includes(name));
-    await $(".js-plotly-plot").waitForExist();
+    await browser.waitUntil(
+      async () => (await $$(".js-plotly-plot")).length > 0,
+    );
     await checkHandoff(await row.$("button*=Open in Flights"), log);
   });
 
@@ -341,7 +339,7 @@ describe("Configurator desktop with the test Vega", () => {
     const otherPort = ports.find(
       ({ path }) => path !== vegaPath && path !== groundStation?.path,
     );
-    const picker = await $('.port-selector [role="combobox"]');
+    const picker = await $('.port-selector input[role="combobox"]');
     // The embedded driver needs pointer actions to open Vuetify's mousedown menu.
     await picker.click({ x: 0, y: 0 });
     const show = await $("button=Show other serial ports");

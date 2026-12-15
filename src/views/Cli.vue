@@ -12,7 +12,7 @@
           <div v-if="response.includes('^._.^')" class="mb-1">
             <span v-text="response" />
           </div>
-          <div v-else class="text-white" style="white-space: pre-line">
+          <div v-else style="white-space: pre-line">
             <v-divider v-if="response === '\n'" class="mt-1" />
             <span v-text="response" />
           </div>

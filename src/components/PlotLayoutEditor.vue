@@ -16,7 +16,7 @@
       <slot />
     </div>
     <div v-if="editing || !modelValue.length" class="plot-controls mt-3">
-      <p v-if="modelValue.length" class="text-body-2 text-medium-emphasis">
+      <p v-if="modelValue.length" class="text-body-medium text-medium-emphasis">
         Combine signals on up to two scales per plot.
       </p>
       <div v-for="(plot, index) in modelValue" :key="plot.id" class="plot-row">

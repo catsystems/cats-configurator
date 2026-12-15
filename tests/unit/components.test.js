@@ -19,6 +19,10 @@ import UnitSwitch from "@/components/UnitSwitch.vue";
 import vuetify from "@/plugins/vuetify.js";
 import { useAppStore } from "@/store/index.js";
 
+vi.mock("@tauri-apps/api/window", () => ({
+  getCurrentWindow: () => ({ onDragDropEvent: async () => () => {} }),
+}));
+
 describe("renderer state components", () => {
   let pinia;
 
@@ -713,6 +717,44 @@ describe("renderer state components", () => {
     cachedWrapper.unmount();
   });
 
+  it("waits for the onboard read before offering handoff actions", async () => {
+    const read = Promise.withResolvers();
+    window.cats.flightLog = {
+      current: async () => null,
+      onOnboardChanged: () => () => {},
+      onHandoffState: () => () => {},
+      openInFlights: () => read.promise,
+      cancelFlightsHandoff: vi.fn(),
+    };
+    const wrapper = mount(FlightLogWorkspace, {
+      global: {
+        plugins: [pinia, vuetify],
+        stubs: {
+          VDialog: {
+            props: ["modelValue"],
+            template: '<aside v-if="modelValue"><slot /></aside>',
+          },
+        },
+      },
+    });
+    const opening = wrapper.vm.openOnboardInFlights({ id: "onboard" });
+    await nextTick();
+    expect(wrapper.get("aside").text()).toContain("Reading the onboard");
+    expect(wrapper.find("aside button").exists()).toBe(false);
+
+    read.resolve();
+    await opening;
+    await nextTick();
+    expect(wrapper.get("aside").text()).toContain("Save and open manually");
+    const cancel = wrapper.get("aside button");
+    expect(cancel.text()).toBe("Cancel");
+    await cancel.trigger("click");
+    await flushPromises();
+    expect(window.cats.flightLog.cancelFlightsHandoff).toHaveBeenCalledOnce();
+    expect(wrapper.find("aside").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it("saves and hands off an onboard file without replacing the local plots", async () => {
     const source = { logId: "onboard" };
     const session = { id: "local" };
@@ -734,13 +776,37 @@ describe("renderer state components", () => {
     await context.openOnboardInFlights({ id: source.logId });
     expect(flightLog.openInFlights).toHaveBeenCalledWith(source);
     expect(context.handoffState.status).toBe("failed");
+    expect(context.readingHandoff).toBe(false);
     await context.saveAndOpenManually();
     expect(flightLog.saveOriginal).toHaveBeenNthCalledWith(2, source);
     expect(window.cats.app.openExternal).toHaveBeenCalledOnce();
     expect(context.session).toBe(session);
   });
 
-  it("clears the previous flight-log session when a new file fails", async () => {
+  it("keeps the plot on picker cancellation and clears it on a failed read", async () => {
+    window.cats.flightLog = {
+      chooseLocal: vi
+        .fn()
+        .mockResolvedValueOnce(null)
+        .mockRejectedValueOnce(new Error("File is empty")),
+    };
+    const plotViewer = { destroy: vi.fn() };
+    const session = { id: "previous" };
+    const context = { ...FlightLogWorkspace.methods, plotViewer, session };
+    await context.chooseLocalFlightLog();
+    expect(context.session).toBe(session);
+    expect(context.plotViewer).toBe(plotViewer);
+    expect(plotViewer.destroy).not.toHaveBeenCalled();
+
+    await context.chooseLocalFlightLog();
+    expect(context.session).toBeNull();
+    expect(context.plotViewer).toBeNull();
+    expect(plotViewer.destroy).toHaveBeenCalledOnce();
+    expect(context.errorString).toBe("File is empty");
+    expect(context.fileLoading).toBe(false);
+  });
+
+  it("clears the previous flight-log session when a dropped file fails", async () => {
     const destroy = vi.fn();
     window.cats = {
       flightLog: {

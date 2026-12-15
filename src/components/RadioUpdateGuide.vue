@@ -15,14 +15,14 @@
         before using Ground Station updates. An unsupported attempt stops before
         flash erase, so the installed firmware remains unchanged.
       </v-alert>
-      <p class="text-body-2 text-medium-emphasis mb-6">
+      <p class="text-body-medium text-medium-emphasis mb-6">
         Screenshots show example values. Use the arrows to move, A to select or
         install, and B to go back.
       </p>
       <ol class="radio-guide-steps">
         <li v-for="step in steps" :key="step.title">
-          <h3 class="text-h6 mb-2">{{ step.title }}</h3>
-          <p class="text-body-1">{{ step.text }}</p>
+          <h3 class="text-title-large mb-2">{{ step.title }}</h3>
+          <p class="text-body-large">{{ step.text }}</p>
           <div v-if="step.images" class="radio-guide-images mt-4">
             <img
               v-for="picture in step.images"
@@ -144,7 +144,7 @@ export default {
   display: block;
   max-width: 100%;
   height: auto;
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.2);
+  border: 1px solid rgb(var(--v-border-color));
   border-radius: 4px;
   image-rendering: pixelated;
 }

@@ -1,7 +1,7 @@
 <template>
   <v-container class="firmware-page pa-6">
     <div class="d-flex align-center flex-wrap ga-4 mb-6">
-      <h1 class="text-h4">Firmware Updates</h1>
+      <h1 class="text-headline-large">Firmware Updates</h1>
       <v-spacer />
       <v-btn color="primary" :disabled="busy || !!changedTab" @click="check"
         >Check for updates</v-btn
@@ -67,7 +67,7 @@
         :model-value="snapshot.progress ?? 0"
         :indeterminate="snapshot.progress == null"
       />
-      <p v-if="busy && !snapshot.cancellable" class="text-caption mt-3">
+      <p v-if="busy && !snapshot.cancellable" class="text-body-small mt-3">
         Keep USB connected and let the device restart on its own. Configurator
         will stay open until this step finishes.
       </p>
@@ -76,10 +76,10 @@
     <v-row>
       <v-col v-for="target in targets" :key="target.id" cols="12" lg="6">
         <v-card class="pa-5 h-100" variant="outlined">
-          <h2 class="text-h5 mb-2">{{ target.name }}</h2>
+          <h2 class="text-headline-small mb-2">{{ target.name }}</h2>
           <p
             v-if="target.id === 'telemetry'"
-            class="text-body-2 text-medium-emphasis mb-5"
+            class="text-body-medium text-medium-emphasis mb-5"
           >
             Copy the firmware to the Ground Station’s USB drive, then install it
             on the Ground Station.
@@ -132,7 +132,7 @@
             <dt>Available version</dt>
             <dd>{{ asset(target.id)?.version ?? releaseStatus }}</dd>
           </dl>
-          <p v-if="device(target.id)?.notice" class="text-body-2 mb-4">
+          <p v-if="device(target.id)?.notice" class="text-body-medium mb-4">
             {{ device(target.id).notice }}
           </p>
           <v-btn
@@ -184,7 +184,7 @@
     <v-dialog v-model="dialog" max-width="640" :persistent="busy" scrollable>
       <v-card>
         <v-card-title class="px-5 pt-5 pb-0">
-          <h2 class="text-h5 text-wrap">
+          <h2 class="text-headline-small text-wrap">
             {{
               confirmTarget === "telemetry"
                 ? "Prepare Ground Station radio firmware"
@@ -227,7 +227,7 @@
           />
           <p
             v-if="confirmTarget === 'telemetry'"
-            class="text-body-2 text-medium-emphasis mb-4"
+            class="text-body-medium text-medium-emphasis mb-4"
           >
             Configurator prepares the file only. Safely eject the drive
             afterwards, then open Settings → System → Update Firmware → Radio
@@ -235,7 +235,7 @@
             updating both radios on its screen. Keep the Ground Station powered
             throughout the update.
           </p>
-          <p v-else class="text-body-2 text-medium-emphasis mb-4">
+          <p v-else class="text-body-medium text-medium-emphasis mb-4">
             Keep USB connected. Cancellation is only available before entering
             the bootloader.
           </p>

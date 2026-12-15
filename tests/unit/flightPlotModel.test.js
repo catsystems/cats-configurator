@@ -157,6 +157,33 @@ describe("flight plot model", () => {
     expect(layout.xaxis.range).toEqual([1.5, 2.5]);
   });
 
+  it("preserves gaps and marks isolated values among continuous samples", () => {
+    const heights = [0, null, 2, 3, NaN, 5, null, 7];
+    const partial = {
+      firstTs: 0,
+      lastTs: 7,
+      flightInfo: heights.map((height, ts) => ({ ts, height })),
+    };
+    const { data, layout } = buildUserPlot(partial, altitude);
+    expect(data[0]).toMatchObject({
+      mode: "lines+markers",
+      y: [0, null, 2, 3, null, 5, null, 7],
+      marker: { size: [7, 0, 0, 0, 0, 7, 0, 7] },
+    });
+    expect(Plotly.validate(data, layout)).toBeUndefined();
+    const detail = buildUserPlot(
+      partial,
+      altitude,
+      "metric",
+      "dark",
+      [4.5, 5.5],
+    );
+    expect(detail.data[0]).toMatchObject({
+      mode: "markers",
+      y: [null, 5, null],
+    });
+  });
+
   it("keeps every action and time, including unknown event IDs", () => {
     const { data, layout } = buildUserPlot(log, altitude);
     expect(
@@ -176,6 +203,8 @@ describe("flight plot model", () => {
   it("adapts short phase labels and colors on zoom without sharing mutable ranges", () => {
     const full = buildUserPlot(log, altitude);
     expect(full.layout.paper_bgcolor).toBe("#ffffff");
+    expect(full.layout.font.color).toBe("#1b1d20");
+    expect(full.data[0].line.color).toBe("#9a4d00");
     expect(full.layout.annotations.map((a) => a.text)).not.toContain("THRUST");
     const range = [0, 10];
     const { layout } = buildUserPlot(
@@ -188,9 +217,10 @@ describe("flight plot model", () => {
     );
     expect(layout.xaxis.range).not.toBe(range);
     expect(layout.plot_bgcolor).toBe("#111214");
+    expect(layout.font.color).toBe("#f5f5f4");
     expect(layout.shapes[0]).toMatchObject({
       type: "rect",
-      fillcolor: "#242729",
+      fillcolor: "#1c1e22",
     });
     expect(layout.annotations[0]).toMatchObject({
       text: "THRUST",

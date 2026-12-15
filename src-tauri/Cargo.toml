@@ -4,7 +4,10 @@ version = "2.1.0"
 description = "Desktop configuration and flight-log analysis utility for CATS flight computers"
 authors = ["Control and Telemetry Systems GmbH"]
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.94"
+
+[lints.rust]
+deprecated = "deny"
 
 [profile.release]
 opt-level = "s"
@@ -18,12 +21,12 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 desktop-test = ["dep:tauri-plugin-wdio-webdriver"]
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
 base64 = "0.23"
-chrono = "0.4"
 getrandom = "0.4"
+jiff = "1.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 regex = "1"
@@ -31,12 +34,13 @@ nusb = { version = "0.2", features = ["tokio"] }
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "json"] }
 semver = "1"
 sha2 = "0.11"
-tauri = { version = "2.12.1", features = [] }
-tauri-plugin-dialog = "2"
+tauri = { version = "2.13.1", features = [] }
+tauri-plugin-dialog = "2.9.0"
 tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls", "system-proxy"] }
-tauri-plugin-wdio-webdriver = { version = "=1.5.1", optional = true }
+# The 1.x test driver uses gtk 0.18, which conflicts with Tauri 2.13's gtk 0.19.
+tauri-plugin-wdio-webdriver = { version = "=2.0.0-next.1", optional = true }
 thiserror = "2"
 tokio = { version = "1", features = ["io-util", "macros", "rt-multi-thread", "sync", "time", "fs"] }
 tokio-serial = "5"
@@ -52,7 +56,7 @@ plist = "1"
 tokio = { version = "1", features = ["process"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Console"] }
 
 [dev-dependencies]
 plist = "1"

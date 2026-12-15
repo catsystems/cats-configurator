@@ -11,12 +11,16 @@ mod protocol;
 mod serial;
 mod usb_access;
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{Arc, LazyLock},
+    time::Duration,
+};
 
 use error::HostError;
 use events::{EventBus, HostEvent};
 use flight_log::FlightLogManager;
 use handoff::HandoffManager;
+use jiff::Timestamp;
 use protocol::{parse_config_response, parse_config_responses, parse_data, validate_key};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -26,6 +30,10 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::UpdaterExt;
+
+fn utc_timestamp() -> String {
+    format!("{:.3}", Timestamp::now())
+}
 
 struct AppState {
     events: Arc<EventBus>,
@@ -769,7 +777,7 @@ async fn profile_export(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Value, HostError> {
-    let date = chrono::Utc::now().format("%Y-%m-%d");
+    let date = Timestamp::now().strftime("%Y-%m-%d");
     let Some(path) = selected_path(
         &app,
         "Export CATS configuration profile",
@@ -1084,10 +1092,12 @@ async fn remove_board_flight_log(state: &AppState, name: &str) -> Result<Value, 
         .serial
         .execute_unlocked("ls /flights".into(), CommandOptions::default())
         .await?;
-    let expression = regex::Regex::new(r"flight_(\d{5})").expect("valid flight name expression");
+    static FLIGHT_NAME: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"flight_(\d{5})").expect("valid flight name expression")
+    });
     let mut matches = listing
         .iter()
-        .flat_map(|line| expression.captures_iter(line))
+        .flat_map(|line| FLIGHT_NAME.captures_iter(line))
         .filter_map(|capture| capture.get(1).map(|value| value.as_str().to_string()))
         .filter(|value| {
             value
@@ -1361,7 +1371,12 @@ pub fn run() {
             }
         })
         .invoke_handler(|invoke| {
-            if invoke.message.webview().state::<AppState>().firmware.busy()
+            if invoke
+                .message
+                .webview_ref()
+                .state::<AppState>()
+                .firmware
+                .busy()
                 && !command_allowed_during_firmware(invoke.message.command())
             {
                 invoke.resolver.reject(HostError::new(

@@ -4,8 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFile, readdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { $, browser } from "@wdio/globals";
+import { $, $$, browser } from "@wdio/globals";
 import packageJson from "../../package.json" with { type: "json" };
 import {
   checkHandoff,
@@ -15,29 +14,29 @@ import {
   selectMainWindow,
 } from "./support.mjs";
 
-const fixtureScript = fileURLToPath(
-  new URL(
-    "../../skills/cats-configurator-test/scripts/check.mjs",
-    import.meta.url,
-  ),
+const fixtureScript = join(
+  import.meta.dirname,
+  "../../skills/cats-configurator-test/scripts/check.mjs",
 );
 
 async function dropFixture(path) {
   // Deliver the same event the Tauri window receives from an OS file drop.
-  await browser
-    .executeAsync((file, done) => {
-      window.__TAURI_INTERNALS__
-        .invoke("plugin:event|emit_to", {
-          target: { kind: "Window", label: "main" },
-          event: "tauri://drag-drop",
-          payload: { paths: [file], position: { x: 0, y: 0 } },
-        })
-        .then(
-          () => done(null),
-          (error) => done(String(error)),
-        );
-    }, path)
-    .then((error) => assert.equal(error, null));
+  await browser.execute(async (file) => {
+    await window.__TAURI_INTERNALS__.invoke("plugin:event|emit_to", {
+      target: { kind: "Window", label: "main" },
+      event: "tauri://drag-drop",
+      payload: { paths: [file], position: { x: 0, y: 0 } },
+    });
+  }, path);
+}
+
+async function escapeDialog(opener) {
+  await browser.waitUntil(() =>
+    browser.execute(() => !!document.activeElement.closest('[role="dialog"]')),
+  );
+  await browser.keys("Escape");
+  await $(".v-dialog.v-overlay--active").waitForExist({ reverse: true });
+  await browser.waitUntil(() => opener.isFocused());
 }
 
 describe("Configurator desktop without a board", () => {
@@ -57,7 +56,7 @@ describe("Configurator desktop without a board", () => {
     );
     await $(".home-card").waitForDisplayed();
 
-    await $('.port-selector [role="combobox"]').click({ x: 0, y: 0 });
+    await $('.port-selector input[role="combobox"]').click({ x: 0, y: 0 });
     const showOtherPorts = await $("button=Show other serial ports");
     await showOtherPorts.waitForDisplayed();
     const menu = await $(".v-select__content");
@@ -82,6 +81,8 @@ describe("Configurator desktop without a board", () => {
       assert.equal(await setup.isExisting(), false);
       return;
     }
+    await browser.setWindowRect(null, null, 1200, 760);
+    await $(navigationToggle).waitForExist({ reverse: true });
     await setup.waitForDisplayed();
     await setup.click();
     await $("#usb-access-title").waitForDisplayed();
@@ -90,8 +91,71 @@ describe("Configurator desktop without a board", () => {
     await command.waitForDisplayed();
     assert.match(await command.getValue(), /udevadm control --reload-rules/);
     assert.match(await command.getValue(), /70-cats-devices\.rules/);
-    await $("button=Later").click();
-    await $("#usb-access-title").waitForDisplayed({ reverse: true });
+    await browser.execute(() =>
+      document.querySelector(".terminal-command textarea").focus(),
+    );
+    await escapeDialog(setup);
+
+    await browser.setWindowRect(null, null, 700, 760);
+    const toggle = await $(navigationToggle);
+    await toggle.waitForDisplayed();
+    assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+    await setup.waitForDisplayed();
+    await setup.click();
+    await $("#usb-access-title").waitForDisplayed();
+    await escapeDialog(toggle);
+    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+  });
+
+  it("keeps keyboard focus when a wide sidebar becomes a compact drawer", async () => {
+    await browser.setWindowRect(null, null, 1200, 760);
+    await $(navigationToggle).waitForExist({ reverse: true });
+    const link = await $('#app-navigation a[href="#/flight-logs"]');
+    await browser.execute((element) => element.focus(), link);
+    await browser.setWindowRect(null, null, 346, 760);
+    const toggle = await $(navigationToggle);
+    await toggle.waitForDisplayed();
+    assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+    assert.equal(await link.isFocused(), true);
+    await browser.keys("Escape");
+    await browser.waitUntil(() => toggle.isFocused());
+  });
+
+  it("returns from Home to the first enabled link and from updates to the footer", async () => {
+    for (const width of [1200, 700]) {
+      await browser.setWindowRect(null, null, width, 760);
+      const compact = width === 700;
+      await $(navigationToggle).waitForExist({ reverse: !compact });
+      await browser.execute(() =>
+        document.querySelector(".home-card a").focus(),
+      );
+      await browser.keys("Escape");
+      await browser.waitUntil(() =>
+        $('#app-navigation a[href="#/flight-logs"]').isFocused(),
+      );
+      if (compact) {
+        await browser.keys("Escape");
+        await browser.waitUntil(() => $(navigationToggle).isFocused());
+      }
+
+      const version = await $("footer .app-version");
+      await version.waitForEnabled();
+      // The desktop profile disables the updater. Simulate only this check.
+      await browser.execute(() => {
+        const app = window.cats.app;
+        const original = app.checkUpdate;
+        try {
+          app.checkUpdate = async () => ({
+            version: "9.9.9",
+            canInstall: false,
+          });
+          document.querySelector("footer .app-version").click();
+        } finally {
+          app.checkUpdate = original;
+        }
+      });
+      await escapeDialog(version);
+    }
   });
 
   it("keeps the Vega picker and welcome heading readable in narrow windows", async () => {
@@ -134,7 +198,7 @@ describe("Configurator desktop without a board", () => {
     await $("#radio-guide-title").waitForDisplayed();
     const dialog = await $("[role=dialog]");
     await dialog.$("button=Close guide").click();
-    await $("#radio-guide-title").waitForDisplayed({ reverse: true });
+    await $("#radio-guide-title").waitForExist({ reverse: true });
     assert.equal(await $("button=Update Ground Station").isEnabled(), false);
     assert.equal(
       await $("button=Copy radio firmware to USB").isEnabled(),
@@ -185,16 +249,16 @@ describe("Configurator desktop without a board", () => {
       link,
     );
     await browser.keys("Enter");
-    const first = await $(".firmware-page button");
+    const first = await $("button=Check for updates");
     await first.waitForDisplayed();
     await browser.waitUntil(() => first.isFocused());
 
-    const picker = await $('.firmware-page input[role="combobox"]');
+    const picker = await $$('.firmware-page input[role="combobox"]')[0];
     await picker.click({ x: 0, y: 0 });
     const menu = await $(".v-select__content");
     await menu.waitForDisplayed();
     await browser.keys("Escape");
-    await menu.waitForDisplayed({ reverse: true });
+    await menu.waitForExist({ reverse: true });
     await browser.waitUntil(() => picker.isFocused());
     await browser.keys("Escape");
     await browser.waitUntil(() => $(link).isFocused());
@@ -204,14 +268,8 @@ describe("Configurator desktop without a board", () => {
     await openPage("/firmware");
     const guide = await $("button=Radio update guide");
     await guide.click({ x: 0, y: 0 });
-    await browser.waitUntil(() =>
-      browser.execute(
-        () => !!document.activeElement.closest('[role="dialog"]'),
-      ),
-    );
-    await browser.keys("Escape");
-    await $("#radio-guide-title").waitForDisplayed({ reverse: true });
-    await browser.waitUntil(() => guide.isFocused());
+    await escapeDialog(guide);
+    await $("#radio-guide-title").waitForExist({ reverse: true });
     assert.ok(
       await browser.execute(
         () =>
@@ -241,8 +299,9 @@ describe("Configurator desktop without a board", () => {
       assert.match(await current.getText(), /synthetic-configurator-test\.cfl/);
       const summary = await $(".flight-summary");
       await summary.waitForDisplayed();
-      assert.equal(await summary.$("dt").getText(), "Apogee");
-      assert.match(await summary.$("dd").getText(), /^12\.0\s*m$/);
+      const apogee = await summary.$("div:first-child");
+      assert.equal(await apogee.$("dt").getText(), "Apogee");
+      assert.match(await apogee.$("dd").getText(), /^12\.0\s*m$/);
       await browser.waitUntil(
         () =>
           browser.execute(() =>
@@ -264,7 +323,7 @@ describe("Configurator desktop without a board", () => {
         const menu = await $(".v-select__content");
         await menu.waitForDisplayed();
         await menu.$(`.v-list-item=${name}`).click();
-        await menu.waitForDisplayed({ reverse: true });
+        await menu.waitForExist({ reverse: true });
       };
       try {
         for (const name of ["Light", "Classic", "Dark"]) {

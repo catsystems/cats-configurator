@@ -18,6 +18,7 @@
       v-if="usbSetup"
       v-model="usbAccessOpen"
       :setup="usbSetup"
+      @after-leave="restoreUsbFocus"
       @installed="usbSetup.installed = true"
     />
     <Snackbar />
@@ -54,9 +55,10 @@ export default {
   },
   data() {
     return {
-      navigationOpen: null,
+      navigationOpen: !this.compact,
       dialogOpeners: new WeakMap(),
       usbAccessOpen: false,
+      usbAccessOpener: null,
       usbSetup: null,
       subscriptions: [],
       navItems: [
@@ -146,10 +148,26 @@ export default {
   computed: {
     ...mapState(useAppStore, ["active", "firmware", "firmwareBusy"]),
   },
+  watch: {
+    compact(compact) {
+      // A tiling compositor can resize the window after focus enters the sidebar.
+      this.navigationOpen =
+        !compact || Boolean(document.activeElement?.closest("#app-navigation"));
+    },
+  },
   methods: {
-    openUsbAccess() {
+    openUsbAccess(opener = null) {
+      this.usbAccessOpener = opener;
       if (this.compact) this.navigationOpen = false;
       this.usbAccessOpen = true;
+    },
+    restoreUsbFocus() {
+      const opener = this.usbAccessOpener;
+      this.usbAccessOpener = null;
+      if (!opener) return;
+      if (this.compact) document.getElementById("navigation-toggle")?.focus();
+      else if (opener.isConnected) opener.focus();
+      else this.focusNavigation();
     },
     async enterPage(path) {
       if (this.$route.path !== path) {
@@ -237,9 +255,14 @@ export default {
       ) {
         return;
       }
-      const link = document.querySelector(
-        '#app-navigation [aria-current="page"]',
-      );
+      await this.focusNavigation();
+    },
+    async focusNavigation() {
+      // Home has no matching link in the drawer.
+      const navigation = document.getElementById("app-navigation");
+      const link =
+        navigation?.querySelector('[aria-current="page"][tabindex="0"]') ??
+        navigation?.querySelector('a[tabindex="0"]');
       if (!link) return;
       if (this.compact) {
         this.navigationOpen = true;

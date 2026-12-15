@@ -54,21 +54,21 @@ export async function openPage(path) {
 }
 
 export async function hostCall(group, method, ...args) {
-  const result = await browser.executeAsync(
-    (group, method, args, done) => {
-      window.cats[group][method](...args).then(
-        (value) => done({ value }),
-        (error) =>
-          done({ error: { message: error.message, code: error.code } }),
-      );
+  const result = await browser.execute(
+    async (group, method, args) => {
+      try {
+        return { value: await window.cats[group][method](...args) };
+      } catch (error) {
+        return { failure: { message: error.message, code: error.code } };
+      }
     },
     group,
     method,
     args,
   );
-  if (result.error) {
-    throw Object.assign(new Error(result.error.message), {
-      code: result.error.code,
+  if (result.failure) {
+    throw Object.assign(new Error(result.failure.message), {
+      code: result.failure.code,
     });
   }
   return result.value;

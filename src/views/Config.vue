@@ -24,7 +24,6 @@
                       v-if="displayData[key].type === 'SELECT'"
                       v-model="displayData[key].value"
                       :items="displayData[key].allowedValues"
-                      solo
                       density="compact"
                       hide-details
                     ></v-select>
@@ -44,7 +43,6 @@
                       :hint="displayData[key].allowedRange.join(' to ')"
                       type="number"
                       hide-details="auto"
-                      solo
                       density="compact"
                     >
                       <template #append-inner>
@@ -72,7 +70,6 @@
                       :hint="displayData[key].allowedRange.join(' to ')"
                       type="text"
                       hide-details="auto"
-                      solo
                       density="compact"
                     >
                       <template #append-inner>
@@ -153,7 +150,6 @@
                         v-if="displayData[key].type === 'SELECT'"
                         v-model="displayData[key].value"
                         :items="displayData[key].allowedValues"
-                        solo
                         density="compact"
                         hide-details
                       ></v-select>
@@ -173,7 +169,6 @@
                         :hint="displayData[key].allowedRange.join(' to ')"
                         type="number"
                         hide-details="auto"
-                        solo
                         density="compact"
                       >
                         <template #append-inner>
@@ -201,7 +196,6 @@
                         :hint="displayData[key].allowedRange.join(' to ')"
                         type="text"
                         hide-details="auto"
-                        solo
                         density="compact"
                       >
                         <template #append-inner>
@@ -248,7 +242,6 @@
                         v-if="displayData[key].type === 'SELECT'"
                         v-model="displayData[key].value"
                         :items="displayData[key].allowedValues"
-                        solo
                         density="compact"
                         hide-details
                       ></v-select>
@@ -268,7 +261,6 @@
                         :hint="displayData[key].allowedRange.join(' to ')"
                         type="number"
                         hide-details="auto"
-                        solo
                         density="compact"
                       >
                         <template #append-inner>
@@ -296,7 +288,6 @@
                         :hint="displayData[key].allowedRange.join(' to ')"
                         type="text"
                         hide-details="auto"
-                        solo
                         density="compact"
                       >
                         <template #append-inner>
@@ -577,8 +568,6 @@ export default {
 
 <style scoped>
 .reset-config.v-theme--light {
-  border-color: #ee91a0;
-  color: #c6243a !important;
   font-weight: 550;
 }
 
