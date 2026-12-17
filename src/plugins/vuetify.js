@@ -1,4 +1,4 @@
-import { computed, h, ref, watch } from "vue";
+import { h, ref, watch } from "vue";
 import { createVuetify } from "vuetify";
 import { aliases, mdi } from "vuetify/iconsets/mdi-svg";
 import {
@@ -17,7 +17,6 @@ import {
   mdiCog,
   mdiContentCopy,
   mdiDeleteOutline,
-  mdiDockLeft,
   mdiEmailOutline,
   mdiFile,
   mdiForumOutline,
@@ -27,7 +26,6 @@ import {
   mdiInformationVariantBoxOutline,
   mdiKeyboardReturn,
   mdiMagnifyMinusOutline,
-  mdiMonitor,
   mdiOpenInNew,
   mdiPin,
   mdiPinOff,
@@ -57,7 +55,6 @@ const icons = {
   "mdi-cog": mdiCog,
   "mdi-content-copy": mdiContentCopy,
   "mdi-delete-outline": mdiDeleteOutline,
-  "mdi-dock-left": mdiDockLeft,
   "mdi-email-outline": mdiEmailOutline,
   "mdi-file": mdiFile,
   "mdi-forum-outline": mdiForumOutline,
@@ -67,7 +64,6 @@ const icons = {
   "mdi-information-variant-box-outline": mdiInformationVariantBoxOutline,
   "mdi-keyboard-return": mdiKeyboardReturn,
   "mdi-magnify-minus-outline": mdiMagnifyMinusOutline,
-  "mdi-monitor": mdiMonitor,
   "mdi-open-in-new": mdiOpenInNew,
   "mdi-pin": mdiPin,
   "mdi-pin-off": mdiPinOff,
@@ -81,31 +77,23 @@ const icons = {
 
 const THEME_KEY = "cats-configurator-theme";
 export const themeOptions = [
-  { title: "System", value: "system", icon: "mdi-monitor" },
   { title: "Light", value: "light", icon: "mdi-weather-sunny" },
   { title: "Dark", value: "dark", icon: "mdi-weather-night" },
-  { title: "Classic", value: "classic", icon: "mdi-dock-left" },
 ];
 
 function storedTheme() {
   try {
     const saved = window.localStorage.getItem(THEME_KEY);
-    return themeOptions.some((option) => option.value === saved)
-      ? saved
-      : "system";
+    if (saved === "dark" || saved === "light") return saved;
+    // Classic is now Light. Migrate other retired choices to the same default.
+    if (saved !== null) window.localStorage.setItem(THEME_KEY, "light");
   } catch {
-    return "system";
+    // Use the default if storage is unavailable.
   }
+  return "light";
 }
 
 export const themePreference = ref(storedTheme());
-// Classic uses the light workspace (including plots) with dark navigation.
-export const navigationTheme = computed(() =>
-  themePreference.value === "classic" ? "dark" : undefined,
-);
-const workspaceTheme = computed(() =>
-  themePreference.value === "classic" ? "light" : themePreference.value,
-);
 
 function appTheme(palette) {
   return {
@@ -157,7 +145,7 @@ const vuetify = createVuetify({
     },
   },
   theme: {
-    defaultTheme: workspaceTheme.value,
+    defaultTheme: themePreference.value,
     themes: {
       light: appTheme(palettes.light),
       dark: appTheme(palettes.dark),
@@ -179,7 +167,7 @@ const vuetify = createVuetify({
 });
 
 watch(themePreference, (value) => {
-  vuetify.theme.change(workspaceTheme.value);
+  vuetify.theme.change(value);
   try {
     window.localStorage.setItem(THEME_KEY, value);
   } catch {

@@ -5,6 +5,7 @@
     "resources": ["resources/70-cats-devices.rules"],
     "linux": {
       "deb": {
+        "depends": ["gstreamer1.0-plugins-good"],
         "files": {
           "/usr/lib/udev/rules.d/70-cats-devices.rules": "resources/70-cats-devices.rules"
         }

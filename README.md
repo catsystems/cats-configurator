@@ -64,8 +64,13 @@ edition available.
 On Debian or Ubuntu:
 
 ```sh
-sudo apt-get install build-essential libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libudev-dev libssl-dev pkg-config patchelf xdg-utils
+sudo apt-get install build-essential libwebkit2gtk-4.1-dev libayatana-appindicator3-dev gstreamer1.0-plugins-good librsvg2-dev libudev-dev libssl-dev pkg-config patchelf xdg-utils
 ```
+
+The offline manual uses GStreamer for audio examples on Linux. For an
+AppImage or source build, install `gst-plugins-good` on Arch or Omarchy,
+or `gstreamer1.0-plugins-good` on Debian or Ubuntu. Restart Configurator
+after installing the plugins. The text and figures work without MP3 support.
 
 Linux users need access to the Vega serial device. The Debian and Arch packages
 install the CATS device rule for the active desktop user. For AppImage and source builds,
