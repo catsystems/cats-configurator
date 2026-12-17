@@ -3,7 +3,7 @@
     <v-row>
       <v-col>
         <v-card class="home-card">
-          <v-card-title>Welcome to the CATS configurator</v-card-title>
+          <v-card-title>Welcome to the CATS Configurator</v-card-title>
           <v-card-text>
             <p>Connect your board and get started.</p>
             <p class="mt-2">
@@ -19,11 +19,11 @@
     <v-row>
       <v-col>
         <v-card>
-          <v-card-title>Help &amp; community</v-card-title>
+          <v-card-title>Help &amp; Community</v-card-title>
           <v-card-text>
             <router-link class="home-manual" to="/manual">
               <v-icon icon="mdi-book-open-page-variant" size="22" />
-              User manual
+              User Manual
               <v-icon icon="mdi-chevron-right" size="18" />
             </router-link>
             <v-divider class="mx-2 mt-1 mb-2" />

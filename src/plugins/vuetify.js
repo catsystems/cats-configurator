@@ -76,10 +76,6 @@ const icons = {
 };
 
 const THEME_KEY = "cats-configurator-theme";
-export const themeOptions = [
-  { title: "Light", value: "light", icon: "mdi-weather-sunny" },
-  { title: "Dark", value: "dark", icon: "mdi-weather-night" },
-];
 
 function storedTheme() {
   try {

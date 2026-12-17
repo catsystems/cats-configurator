@@ -63,7 +63,7 @@ describe("renderer state components", () => {
     wrapper.unmount();
   });
 
-  it("keeps Flight Logs in navigation and puts CATS Flights under Community & support", async () => {
+  it("keeps Flight Logs in navigation and puts CATS Flights under Community & Support", async () => {
     await router.push("/");
     window.cats = {
       app: { openExternal: vi.fn().mockResolvedValue(undefined) },
@@ -110,14 +110,19 @@ describe("renderer state components", () => {
     expect(router.currentRoute.value.query.section).toBe("loc-21");
     const manual = wrapper.get(".home-manual");
     expect(manual.attributes("href")).toBe("#/manual");
-    expect(manual.text()).toBe("User manual");
+    expect(manual.text()).toBe("User Manual");
     await manual.trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/manual");
-    expect(wrapper.findAll(".community-links a")).toHaveLength(5);
-    expect(wrapper.get('a[href="https://catsystems.io/contact"]').text()).toBe(
-      "Contact us",
-    );
+    expect(
+      wrapper.findAll(".community-links a").map((link) => link.text()),
+    ).toEqual([
+      "CATS Flights",
+      "Join Discord",
+      "View on GitHub",
+      "Report an Issue",
+      "Contact Us",
+    ]);
     wrapper.unmount();
   });
 
@@ -152,7 +157,7 @@ describe("renderer state components", () => {
     expect(toggle.attributes("aria-expanded")).toBe("true");
     expect(wrapper.findAll(".community-links a")).toHaveLength(5);
     expect(wrapper.get('a[href="https://catsystems.io/contact"]').text()).toBe(
-      "Contact us",
+      "Contact Us",
     );
     await toggle.trigger("click");
     expect(wrapper.find(".community-links").exists()).toBe(false);
@@ -333,12 +338,12 @@ describe("renderer state components", () => {
     });
     const store = useAppStore();
 
-    wrapper.vm.useImperialUnitsState = true;
-    await nextTick();
+    const toggle = wrapper.get('input[role="switch"]');
+    expect(toggle.attributes("aria-label")).toBe("Use Imperial Units");
+    await toggle.setValue(true);
     expect(store.useImperialUnits).toBe(true);
-    expect(wrapper.findComponent({ name: "VSwitch" }).classes()).toContain(
-      "unit-switch--active",
-    );
+    expect(toggle.element.checked).toBe(true);
+    wrapper.unmount();
   });
 
   it("renders and dismisses store-backed snackbar messages", async () => {

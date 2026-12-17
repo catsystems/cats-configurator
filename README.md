@@ -27,7 +27,7 @@ access** and approve the upgrade once.
 
 ## Offline manual and support
 
-Open **User manual** on the welcome page or in the sidebar to read it in
+Open **User Manual** on the welcome page or in the sidebar to read it in
 the main workspace. The complete manual, figures and audio examples work
 offline from the first launch. **Contents** stays open as you move between
 chapters. Drag the divider to resize the list, or focus it and use the
@@ -41,7 +41,7 @@ and Shift+Enter to move forward and back. Select **All matches** to
 preview other passages and jump to one. Escape clears the search.
 Select an image to enlarge it.
 
-**Community & support** includes CATS Flights, Discord, GitHub, issue
+**Community & Support** includes CATS Flights, Discord, GitHub, issue
 reporting, the contact form and a support email address you can copy
 offline. **Flight Logs** stays available in the main navigation for
 working with local files.
@@ -74,7 +74,7 @@ after installing the plugins. The text and figures work without MP3 support.
 
 Linux users need access to the Vega serial device. The Debian and Arch packages
 install the CATS device rule for the active desktop user. For AppImage and source builds,
-choose **Enable CATS USB access** in Configurator's sidebar and approve the
+choose **Enable CATS USB Access** in Configurator's sidebar and approve the
 one-time system prompt. A Terminal setup option is available in the dialog.
 
 ### Install on Arch Linux or Omarchy

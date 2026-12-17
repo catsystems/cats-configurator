@@ -9,7 +9,7 @@
             :icon="[mdiBookOpenPageVariant]"
             size="24"
           />
-          User manual
+          User Manual
         </h2>
         <template v-if="edition">
           <v-btn

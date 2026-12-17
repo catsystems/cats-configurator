@@ -21,7 +21,7 @@ describe("Configurator appearance", () => {
     },
   );
 
-  it("offers Light and Dark and keeps the sidebar dark in both", async () => {
+  it("toggles Dark Mode without changing the sidebar or units", async () => {
     const wrapper = mount(
       {
         components: { NavigationPanel, VApp },
@@ -29,9 +29,11 @@ describe("Configurator appearance", () => {
       },
       { global: { plugins: [createPinia(), vuetify] } },
     );
-    const select = wrapper.getComponent({ name: "VSelect" });
+    const toggle = wrapper.get('.theme-switch input[role="switch"]');
+    expect(toggle.attributes("aria-label")).toBe("Dark Mode");
     const expectTheme = (workspace) => {
-      expect(select.props("modelValue")).toBe(workspace);
+      expect(toggle.element.checked).toBe(workspace === "dark");
+      expect(wrapper.get(".unit-switch input").element.checked).toBe(false);
       expect(wrapper.get(".v-application").classes()).toContain(
         `v-theme--${workspace}`,
       );
@@ -39,17 +41,13 @@ describe("Configurator appearance", () => {
         "v-theme--dark",
       );
     };
-    expect(select.props("items")).toMatchObject([
-      { title: "Light", value: "light" },
-      { title: "Dark", value: "dark" },
-    ]);
     expectTheme("light");
 
-    await select.setValue("dark");
+    await toggle.setValue(true);
     expectTheme("dark");
     expect(localStorage.getItem("cats-configurator-theme")).toBe("dark");
 
-    await select.setValue("light");
+    await toggle.setValue(false);
     expectTheme("light");
     expect(localStorage.getItem("cats-configurator-theme")).toBe("light");
     wrapper.unmount();
