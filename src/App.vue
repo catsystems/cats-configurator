@@ -199,9 +199,18 @@ export default {
         return;
       }
 
-      // Wait for board data only while the page itself still has focus.
+      // Async views may render their controls after navigation. WebKit can
+      // move focus without firing blur, so stop observing before handing it off.
       page.focus();
-      const observer = new MutationObserver(() => firstControl()?.focus());
+      if (document.activeElement !== page) return;
+      const observer = new MutationObserver(() => {
+        if (document.activeElement !== page) return observer.disconnect();
+        const control = firstControl();
+        if (control) {
+          observer.disconnect();
+          control.focus();
+        }
+      });
       page.addEventListener("blur", () => observer.disconnect(), {
         once: true,
       });

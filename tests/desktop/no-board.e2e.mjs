@@ -246,6 +246,11 @@ describe("Configurator desktop without a board", () => {
       const images = [...article.querySelectorAll("img")];
       const clips = [...article.querySelectorAll("audio")];
       return {
+        supportsMp3: !!document
+          .createElement("audio")
+          .canPlayType("audio/mpeg"),
+        unavailable: article.querySelectorAll(".manual-audio-unavailable")
+          .length,
         images: images.length,
         clips: clips.length,
         local: [...images, ...clips].every(
@@ -256,19 +261,15 @@ describe("Configurator desktop without a board", () => {
         ),
       };
     });
-    assert.deepEqual(media, {
-      images: files.length,
-      clips: files.filter((file) => file.audio).length,
-      local: true,
-    });
+    const clipCount = files.filter((file) => file.audio).length;
+    assert.equal(media.images, files.length);
+    assert.equal(media.clips, media.supportsMp3 ? clipCount : 0);
+    assert.equal(media.unavailable, media.supportsMp3 ? 0 : clipCount);
+    assert.equal(media.local, true);
     await browser.execute(() => {
       const article = document.querySelector(".manual-article");
       for (const image of article.querySelectorAll("img"))
         image.loading = "eager";
-      for (const clip of article.querySelectorAll("audio")) {
-        clip.preload = "metadata";
-        clip.load();
-      }
     });
     await browser.waitUntil(
       () =>
@@ -279,9 +280,7 @@ describe("Configurator desktop without a board", () => {
               (img) => img.complete && img.naturalWidth > 0,
             ) &&
             [...article.querySelectorAll("audio")].every(
-              (clip) =>
-                clip.controls &&
-                (!clip.canPlayType("audio/mpeg") || clip.readyState > 0),
+              (clip) => clip.controls && clip.readyState > 0 && !clip.error,
             )
           );
         }),
@@ -585,27 +584,23 @@ describe("Configurator desktop without a board", () => {
         await menu.waitForExist({ reverse: true });
       };
       try {
-        for (const name of ["Light", "Classic", "Dark"]) {
+        for (const name of ["Light", "Dark"]) {
           await selectTheme(name);
           await browser.waitUntil(() =>
-            browser.execute((name) => {
-              const mode = name === "Dark" ? "dark" : "light";
-              const navigation = name === "Light" ? "light" : "dark";
+            browser.execute((mode) => {
               const chart =
                 document.querySelector(".js-plotly-plot")?._fullLayout;
               return (
                 document.querySelector(`.v-application.v-theme--${mode}`) &&
                 [".v-app-bar", "#app-navigation", ".app-footer"].every(
                   (selector) =>
-                    document.querySelector(
-                      `${selector}.v-theme--${navigation}`,
-                    ),
+                    document.querySelector(`${selector}.v-theme--dark`),
                 ) &&
                 chart?.paper_bgcolor ===
                   (mode === "dark" ? "#111214" : "#ffffff") &&
                 chart.yaxis2?.title.text === "Velocity [m/s]"
               );
-            }, name),
+            }, name.toLowerCase()),
           );
         }
         await $("button=Export HTML").click();

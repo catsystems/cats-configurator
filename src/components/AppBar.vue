@@ -1,7 +1,7 @@
 <template>
   <v-app-bar
     color="surface"
-    :theme="navigationTheme"
+    theme="dark"
     :height="stacked ? 104 : 64"
     :class="{ 'app-bar--compact': compact, 'app-bar--stacked': stacked }"
   >
@@ -107,7 +107,6 @@
 import { computed } from "vue";
 import { mapActions, mapState } from "pinia";
 import { useDisplay } from "vuetify";
-import { navigationTheme } from "@/plugins/vuetify.js";
 import { useAppStore } from "@/store";
 import logoImage from "@/assets/logos/logo.svg";
 import {
@@ -128,7 +127,7 @@ export default {
   setup() {
     const { width } = useDisplay();
     const stacked = computed(() => width.value < 480);
-    return { navigationTheme, stacked };
+    return { stacked };
   },
   props: {
     compact: Boolean,
@@ -389,10 +388,6 @@ export default {
 
 .v-app-bar {
   box-shadow: inset 0 -1px rgb(var(--v-border-color));
-}
-
-.v-app-bar.v-theme--light .app-brand__mark {
-  filter: brightness(0) opacity(0.9);
 }
 
 .port-selector :deep(.v-field--disabled) {

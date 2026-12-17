@@ -8,7 +8,7 @@
     order="1"
     width="300"
     color="surface"
-    :theme="navigationTheme"
+    theme="dark"
     class="navigation-panel pb-4"
     @update:model-value="$emit('update:modelValue', $event)"
   >
@@ -114,11 +114,7 @@
 <script>
 import { mapState } from "pinia";
 import { useAppStore } from "@/store";
-import {
-  navigationTheme,
-  themeOptions,
-  themePreference,
-} from "@/plugins/vuetify.js";
+import { themeOptions, themePreference } from "@/plugins/vuetify.js";
 import { getConfigs } from "@/services/configService";
 import { getEvents } from "@/services/eventService";
 import { getTimers } from "@/services/timerService";
@@ -143,7 +139,7 @@ export default {
   },
   emits: ["update:modelValue", "open-usb-access", "enter-page"],
   setup() {
-    return { navigationTheme, themeOptions, themePreference };
+    return { themeOptions, themePreference };
   },
   data() {
     return {

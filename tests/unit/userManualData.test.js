@@ -34,12 +34,16 @@ beforeEach(() => {
   localStorage.clear();
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
 describe("offline manual", () => {
   it("opens the complete bundled edition without storage or a network", async () => {
+    vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue(
+      "maybe",
+    );
     vi.stubGlobal("indexedDB", undefined);
     const book = await loadManual();
     expect(book.revision).toBe(manifest.revision);
@@ -53,11 +57,23 @@ describe("offline manual", () => {
     expect(images).toHaveLength(45);
     expect(clips).toHaveLength(5);
     for (const el of [...images, ...clips]) {
+      expect(el.ownerDocument).toBe(document);
       expect(el.getAttribute("src")).toBeTruthy();
       expect(el.getAttribute("src")).not.toMatch(/^(https?:|undefined)/);
     }
     expect(manual.catalog).not.toHaveBeenCalled();
     expect(manual.download).not.toHaveBeenCalled();
+    book.release();
+  });
+
+  it("keeps all figures readable without starting unsupported MP3 playback", async () => {
+    vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("");
+    const book = await loadManual();
+    expect(book.article.querySelectorAll("img")).toHaveLength(45);
+    expect(book.article.querySelector("audio")).toBeNull();
+    const notes = book.article.querySelectorAll(".manual-audio-unavailable");
+    expect(notes).toHaveLength(5);
+    expect(notes[0].textContent).toContain("MP3");
     book.release();
   });
 

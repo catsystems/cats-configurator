@@ -73,6 +73,9 @@ function imageUrl(path, bytes) {
 
 async function render(edition) {
   const { article, edition: date, images } = parseManual(await source(edition));
+  // Move the sanitized article out of the inert template before assigning
+  // media sources. WebKit can reject audio loaded in the template document.
+  document.adoptNode(article);
   const urls = [];
   const release = () => urls.forEach((url) => URL.revokeObjectURL(url));
   try {
@@ -94,6 +97,16 @@ async function render(edition) {
       }
       if (bundled?.audio) {
         const audio = document.createElement("audio");
+        // WebKitGTK may terminate the web process when it tries to preload
+        // audio on a system without the GStreamer playback plugins.
+        if (!audio.canPlayType("audio/mpeg")) {
+          const note = document.createElement("small");
+          note.className = "manual-audio-unavailable";
+          note.textContent =
+            "Audio example unavailable. This device needs MP3 playback support.";
+          img.after(note);
+          continue;
+        }
         audio.controls = true;
         audio.preload = "metadata";
         audio.setAttribute("aria-label", img.alt || "Audio example");

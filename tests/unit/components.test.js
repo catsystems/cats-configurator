@@ -219,6 +219,39 @@ describe("renderer state components", () => {
     wrapper.unmount();
   });
 
+  it("hands focus to a delayed control only once even if WebKit skips blur", async () => {
+    const { wrapper } = await mountAppOnManual();
+    const page = wrapper.get("main").element;
+    const field = wrapper.get(".user-manual input").element;
+    const scroll = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    try {
+      field.disabled = true;
+      field.getClientRects = () => [new DOMRect(0, 0, 100, 20)];
+      page.addEventListener(
+        "blur",
+        (event) => event.stopImmediatePropagation(),
+        {
+          once: true,
+        },
+      );
+      await wrapper.vm.enterPage("/manual");
+      expect(document.activeElement).toBe(page);
+      field.disabled = false;
+      await flushPromises();
+      expect(document.activeElement).toBe(field);
+
+      const heading = document.createElement("h2");
+      page.append(heading);
+      heading.tabIndex = -1;
+      heading.focus();
+      await flushPromises();
+      expect(document.activeElement).toBe(heading);
+    } finally {
+      scroll.mockRestore();
+      wrapper.unmount();
+    }
+  });
+
   it("lets the reader consume Escape before returning focus to the active manual link", async () => {
     const { wrapper } = await mountAppOnManual();
     const field = wrapper.get(".user-manual input");
