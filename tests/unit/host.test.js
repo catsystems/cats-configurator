@@ -19,6 +19,21 @@ beforeEach(async () => {
 });
 
 describe("Tauri host bridge", () => {
+  it("passes revision and file identities to the native manual updater", async () => {
+    await window.cats.manual.catalog("previous", true);
+    expect(native.invoke).toHaveBeenLastCalledWith("manual_catalog", {
+      knownRevision: "previous",
+      automatic: true,
+    });
+    const file = {
+      revision: "current",
+      path: "docs/generated/manual.html",
+      sha: "blob",
+    };
+    await window.cats.manual.download(file.revision, file.path, file.sha);
+    expect(native.invoke).toHaveBeenLastCalledWith("manual_download", file);
+  });
+
   it("exposes only firmware selections and streams state with unsubscribe", async () => {
     const request = { deviceId: "device", assetId: 42, safetyConfirmed: true };
     await window.cats.firmware.start(request);
@@ -47,10 +62,11 @@ describe("Tauri host bridge", () => {
     expect(native.invoke).toHaveBeenLastCalledWith("serial_connect", {
       portPath: "COM4",
     });
-    await window.cats.flightLog.exportHtml("session-1", true);
+    const options = { units: "imperial", theme: "dark", definitions: [] };
+    await window.cats.flightLog.exportHtml("session-1", options);
     expect(native.invoke).toHaveBeenLastCalledWith("flight_log_export_html", {
       sessionId: "session-1",
-      useImperialUnits: true,
+      options,
     });
     expect(window.cats.updates).toBeUndefined();
     await window.cats.app.checkUpdate();

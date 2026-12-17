@@ -1,7 +1,7 @@
 <template>
   <div>
     <v-container fluid class="events-content">
-      <div class="text-h5 mb-3">Flight Events</div>
+      <div class="text-headline-small mb-3">Flight Events</div>
       <v-slide-group show-arrows>
         <v-slide-group-item v-for="key in Object.keys(events)" :key="key">
           <v-card class="event-column-card" variant="flat" max-height="100%">
@@ -40,7 +40,7 @@
       </v-slide-group>
       <v-divider class="my-6" />
       <section ref="timersSection">
-        <div class="text-h5 mb-3">Timers</div>
+        <div class="text-headline-small mb-3">Timers</div>
         <Timers ref="timers" embedded @change="onTimersChange" />
       </section>
     </v-container>
@@ -200,7 +200,7 @@ export default {
 }
 
 .event-actions-card {
-  border-color: #e0e0e0;
+  border-color: rgba(var(--v-border-color), var(--v-border-opacity));
 }
 
 .event-column-card > :deep(.v-card-title) {

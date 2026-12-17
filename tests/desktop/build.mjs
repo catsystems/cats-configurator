@@ -1,8 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
-const root = fileURLToPath(new URL("../../", import.meta.url));
+const root = join(import.meta.dirname, "../..");
 const cli = join(root, "scripts", "tauri.mjs");
 if (process.argv.length > 2) {
   throw new Error("This command takes no arguments.");

@@ -1,5 +1,5 @@
 <template>
-  <v-app @keydown.esc="closeNavigation">
+  <v-app>
     <AppBar
       :compact="compact"
       :navigation-open="navigationOpen"
@@ -11,18 +11,20 @@
       :compact="compact"
       :items="navItems"
       :usb-setup-available="Boolean(usbSetup && !usbSetup.installed)"
+      @enter-page="enterPage"
       @open-usb-access="openUsbAccess"
     />
     <UsbAccessDialog
       v-if="usbSetup"
       v-model="usbAccessOpen"
       :setup="usbSetup"
+      @after-leave="restoreUsbFocus"
       @installed="usbSetup.installed = true"
     />
     <Snackbar />
     <AppFooter />
 
-    <v-main>
+    <v-main ref="page" tabindex="-1" @click="rememberDialogOpener">
       <router-view />
     </v-main>
   </v-app>
@@ -53,8 +55,10 @@ export default {
   },
   data() {
     return {
-      navigationOpen: null,
+      navigationOpen: !this.compact,
+      dialogOpeners: new WeakMap(),
       usbAccessOpen: false,
+      usbAccessOpener: null,
       usbSetup: null,
       subscriptions: [],
       navItems: [
@@ -77,7 +81,10 @@ export default {
     };
   },
   mounted() {
-    if (this.$route.path !== "/") this.$router.push("/");
+    // Selects can close their menus before Escape bubbles up to the document.
+    document.addEventListener("keydown", this.onEscape, true);
+    if (this.$route.path !== "/" && this.$route.path !== "/manual")
+      this.$router.push("/");
 
     this.subscriptions.push(
       window.cats.firmware.onState((snapshot) => {
@@ -99,6 +106,7 @@ export default {
             navigator.userAgent.includes("Macintosh");
           if (
             this.$route.name !== "Config" &&
+            this.$route.path !== "/manual" &&
             !showingRecovery &&
             !browsingVegaLogs
           )
@@ -136,20 +144,150 @@ export default {
       .catch((error) => this.showErrorSnackbar(error.message));
   },
   beforeUnmount() {
+    document.removeEventListener("keydown", this.onEscape, true);
     this.subscriptions.forEach((unsubscribe) => unsubscribe());
   },
   computed: {
     ...mapState(useAppStore, ["active", "firmware", "firmwareBusy"]),
   },
+  watch: {
+    compact(compact) {
+      // A tiling compositor can resize the window after focus enters the sidebar.
+      this.navigationOpen =
+        !compact || Boolean(document.activeElement?.closest("#app-navigation"));
+    },
+  },
   methods: {
-    openUsbAccess() {
+    openUsbAccess(opener = null) {
+      this.usbAccessOpener = opener;
       if (this.compact) this.navigationOpen = false;
       this.usbAccessOpen = true;
     },
-    closeNavigation() {
-      if (!this.compact || !this.navigationOpen) return;
-      this.navigationOpen = false;
-      document.getElementById("navigation-toggle")?.focus();
+    restoreUsbFocus() {
+      const opener = this.usbAccessOpener;
+      this.usbAccessOpener = null;
+      if (!opener) return;
+      if (this.compact) document.getElementById("navigation-toggle")?.focus();
+      else if (opener.isConnected) opener.focus();
+      else this.focusNavigation();
+    },
+    async enterPage(path) {
+      // Selecting the manual again clears a deep link to the connection guide.
+      const current =
+        path === "/manual" ? this.$route.fullPath : this.$route.path;
+      if (current !== path) {
+        const failure = await this.$router.push(path);
+        if (failure) return;
+      }
+      if (this.compact) this.navigationOpen = false;
+      await this.$nextTick();
+      window.scrollTo(0, 0);
+      const page = this.$refs.page.$el;
+      const firstControl = () =>
+        Array.from(
+          page.querySelectorAll("input, textarea, select, button, a[href]"),
+        ).find(
+          (el) =>
+            el.tabIndex >= 0 &&
+            !el.disabled &&
+            !el.closest("[inert], .actions-bar") &&
+            el.getClientRects().length,
+        );
+      const first = firstControl();
+      if (first) {
+        first.focus();
+        return;
+      }
+
+      // Async views may render their controls after navigation. WebKit can
+      // move focus without firing blur, so stop observing before handing it off.
+      page.focus();
+      if (document.activeElement !== page) return;
+      const observer = new MutationObserver(() => {
+        if (document.activeElement !== page) return observer.disconnect();
+        const control = firstControl();
+        if (control) {
+          observer.disconnect();
+          control.focus();
+        }
+      });
+      page.addEventListener("blur", () => observer.disconnect(), {
+        once: true,
+      });
+      observer.observe(page, {
+        childList: true,
+        subtree: true,
+        attributeFilter: ["disabled", "tabindex"],
+      });
+    },
+    async rememberDialogOpener({ target }) {
+      const button = target.closest("button");
+      if (!button) return;
+      await this.$nextTick();
+      const dialog = document.querySelector(".v-dialog.v-overlay--active");
+      if (dialog) this.dialogOpeners.set(dialog, button);
+    },
+    async onEscape(event) {
+      if (
+        event.key !== "Escape" ||
+        event.repeat ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.target.closest?.(".history-dialog")
+      ) {
+        return;
+      }
+
+      const menu = document.querySelector(".v-menu.v-overlay--active");
+      const overlay =
+        menu ?? document.querySelector(".v-dialog.v-overlay--active");
+      if (overlay) {
+        // Vuetify skips focus return for nested selects and dialogs opened via v-model.
+        const opener = menu
+          ? document.querySelector(
+              '.v-dialog input[role="combobox"][aria-expanded="true"]',
+            )
+          : this.dialogOpeners.get(overlay);
+        if (opener) {
+          requestAnimationFrame(() => {
+            if (!overlay.classList.contains("v-overlay--active"))
+              opener.focus();
+          });
+        }
+        return;
+      }
+
+      if (this.compact && this.navigationOpen) {
+        this.navigationOpen = false;
+        document.getElementById("navigation-toggle")?.focus();
+        return;
+      }
+      // A dismissed dialog without an activator can leave focus on the body.
+      if (
+        event.target !== document.body &&
+        !this.$refs.page.$el.contains(event.target)
+      ) {
+        return;
+      }
+      if (event.target.closest?.(".user-manual")) {
+        // Let the reader dismiss search or contents before leaving the page.
+        await new Promise(requestAnimationFrame);
+        if (event.defaultPrevented) return;
+      }
+      await this.focusNavigation();
+    },
+    async focusNavigation() {
+      // Home has no matching link in the drawer.
+      const navigation = document.getElementById("app-navigation");
+      const link =
+        navigation?.querySelector('[aria-current="page"][tabindex="0"]') ??
+        navigation?.querySelector('a[tabindex="0"]');
+      if (!link) return;
+      if (this.compact) {
+        this.navigationOpen = true;
+        await this.$nextTick();
+      }
+      link.focus();
     },
     ...mapActions(useAppStore, [
       "setFirmwareSnapshot",

@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::{collections::HashSet, sync::LazyLock};
 
 use regex::Regex;
 use serde_json::{Number, Value, json};
@@ -6,10 +6,12 @@ use serde_json::{Number, Value, json};
 use crate::error::HostError;
 
 pub fn normalize_command(command: &str) -> String {
-    let whitespace = Regex::new(r"\s+").expect("valid whitespace expression");
-    let assignment = Regex::new(r"\s*=\s*").expect("valid assignment expression");
-    whitespace
-        .replace_all(&assignment.replace_all(command.trim(), "="), " ")
+    static WHITESPACE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\s+").expect("valid whitespace expression"));
+    static ASSIGNMENT: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\s*=\s*").expect("valid assignment expression"));
+    WHITESPACE
+        .replace_all(&ASSIGNMENT.replace_all(command.trim(), "="), " ")
         .to_lowercase()
 }
 
@@ -30,13 +32,14 @@ pub fn parse_data(key: &str, lines: &[String]) -> Value {
 }
 
 fn parse_range(line: &str) -> Vec<Value> {
-    let expression =
-        Regex::new(r"^(-?\d+(?:\.\d+)?)\s*-\s*(-?\d+(?:\.\d+)?)$").expect("valid range expression");
+    static RANGE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^(-?\d+(?:\.\d+)?)\s*-\s*(-?\d+(?:\.\d+)?)$").expect("valid range expression")
+    });
     let value = line
         .split_once(':')
         .map(|(_, value)| value.trim())
         .unwrap_or("");
-    let Some(captures) = expression.captures(value) else {
+    let Some(captures) = RANGE.captures(value) else {
         return Vec::new();
     };
     captures
@@ -141,11 +144,12 @@ pub fn parse_config_response(lines: &[String]) -> Result<Value, HostError> {
 }
 
 pub fn parse_config_responses(lines: &[String]) -> Result<Vec<Value>, HostError> {
-    let key_expression = Regex::new(r"^[a-z0-9_]+\s+=\s+").expect("valid key expression");
+    static KEY: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^[a-z0-9_]+\s+=\s+").expect("valid key expression"));
     let mut responses: Vec<Vec<String>> = Vec::new();
     let mut current = Vec::new();
     for line in lines {
-        if key_expression.is_match(line) {
+        if KEY.is_match(line) {
             if !current.is_empty() {
                 responses.push(std::mem::take(&mut current));
             }

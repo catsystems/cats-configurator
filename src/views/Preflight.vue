@@ -22,7 +22,7 @@
         variant="elevated"
         class="preflight-result mb-4"
       >
-        <div class="text-h5 font-weight-bold">
+        <div class="text-headline-small font-weight-bold">
           {{
             report.status === "READY"
               ? "No configuration warnings"
@@ -32,7 +32,7 @@
         <div v-if="report.status === 'WARNING'">
           Review the warnings before flight.
         </div>
-        <div class="text-caption mt-1">
+        <div class="text-body-small mt-1">
           {{ report.board.model || "Connected board" }}
           {{ report.board.firmwareVersion || "" }} ·
           {{ formatDate(report.generatedAt) }}
@@ -43,7 +43,9 @@
         <v-col cols="12" md="6">
           <v-card color="warning" variant="tonal">
             <v-card-text>
-              <div class="text-h4">{{ report.summary.warningCount }}</div>
+              <div class="text-headline-large">
+                {{ report.summary.warningCount }}
+              </div>
               <div>Warnings</div>
             </v-card-text>
           </v-card>
@@ -51,7 +53,9 @@
         <v-col cols="12" md="6">
           <v-card color="success" variant="tonal">
             <v-card-text>
-              <div class="text-h4">{{ report.summary.readyCount }}</div>
+              <div class="text-headline-large">
+                {{ report.summary.readyCount }}
+              </div>
               <div>Ready checks</div>
             </v-card-text>
           </v-card>
@@ -106,9 +110,7 @@
           <v-card height="100%">
             <v-card-title>Event &amp; Timer Simulator</v-card-title>
             <v-card-text class="pt-4">
-              <div class="text-subtitle-1 font-weight-medium mb-3">
-                Flight Event Sequence
-              </div>
+              <div class="text-title-medium mb-3">Flight Event Sequence</div>
               <div class="flight-timeline">
                 <div
                   v-for="item in eventTimeline"
@@ -126,7 +128,7 @@
                         event
                       </v-chip>
                     </div>
-                    <div class="text-caption text-medium-emphasis mb-2">
+                    <div class="text-body-small text-medium-emphasis mb-2">
                       {{ formatPreflightText(item.detail) }}
                     </div>
                     <div
@@ -156,16 +158,14 @@
                         {{ action }}
                       </v-chip>
                     </div>
-                    <span v-else class="text-caption text-medium-emphasis">
+                    <span v-else class="text-body-small text-medium-emphasis">
                       No configured actions
                     </span>
                   </div>
                 </div>
               </div>
               <v-divider class="my-5" />
-              <div class="text-subtitle-1 font-weight-medium mb-3">
-                Timer Chains
-              </div>
+              <div class="text-title-medium mb-3">Timer Chains</div>
               <div v-if="timerTimeline.length" class="flight-timeline">
                 <div
                   v-for="item in timerTimeline"
@@ -182,7 +182,7 @@
                         timer
                       </v-chip>
                     </div>
-                    <div class="text-caption text-medium-emphasis mb-2">
+                    <div class="text-body-small text-medium-emphasis mb-2">
                       {{ formatPreflightText(item.detail) }}
                     </div>
                     <div class="d-flex flex-wrap ga-1">

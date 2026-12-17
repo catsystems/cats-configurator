@@ -1,6 +1,6 @@
 <template>
-  <v-footer app color="grey-darken-4" theme="catsDark" class="app-footer">
-    <div class="app-footer-content text-caption">
+  <v-footer app color="surface" theme="dark" class="app-footer">
+    <div class="app-footer-content text-body-small">
       <div>Status: {{ active ? "Connected" : "Disconnected" }}</div>
       <template v-if="active && version">
         <div v-for="item in version" :key="item">
@@ -38,6 +38,7 @@ export default {
 .app-footer {
   min-height: 32px;
   padding-block: 4px;
+  box-shadow: inset 0 1px rgb(var(--v-border-color));
 }
 
 .app-footer-content {

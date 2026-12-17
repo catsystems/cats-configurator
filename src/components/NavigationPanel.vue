@@ -1,13 +1,14 @@
 <template>
   <v-navigation-drawer
     id="app-navigation"
+    disable-resize-watcher
     :model-value="modelValue"
     :mobile="compact"
-    retain-focus
+    :retain-focus="compact"
     order="1"
     width="300"
-    color="grey-darken-4"
-    theme="catsDark"
+    color="surface"
+    theme="dark"
     class="navigation-panel pb-4"
     @update:model-value="$emit('update:modelValue', $event)"
   >
@@ -16,16 +17,16 @@
       density="compact"
       variant="tonal"
       type="info"
-      class="mx-2 mt-2 text-caption"
+      class="mx-2 mt-2 text-body-small"
     >
       Connect a Vega to use board tools.
     </v-alert>
     <v-alert
       v-if="changedTab"
+      class="unsaved-alert mx-2 mt-2 text-body-small"
       density="compact"
       variant="tonal"
       type="warning"
-      class="mx-2 mt-2 text-caption"
     >
       <div class="d-flex justify-space-between align-center">
         <div>Unsaved changes.</div>
@@ -33,54 +34,95 @@
       </div>
     </v-alert>
     <v-card variant="flat" color="transparent">
-      <v-list density="compact" nav>
+      <v-list density="compact" nav tabindex="-1">
         <v-list-item
           v-for="item in items"
           :key="item.title"
           :to="item.link"
           :title="item.title"
           color="primary"
-          :disabled="
-            firmwareBusy || (item.requiresBoard && !active) || !!changedTab
-          "
+          :disabled="isItemDisabled(item)"
+          :tabindex="isItemDisabled(item) ? -1 : 0"
+          @keydown.enter.exact.prevent="enterPage(item)"
         />
         <v-list-item
-          class="flights-link"
-          :href="flightsUrl"
-          target="_blank"
-          rel="noreferrer"
-          @click.prevent="openFlights"
-        >
-          <template #title>
-            <span>Flights</span>
-            <span class="flights-link__arrow" aria-hidden="true">&nearr;</span>
-          </template>
-        </v-list-item>
-        <v-list-item
           v-if="usbSetupAvailable"
-          title="Enable CATS USB access"
+          title="Enable CATS USB Access"
           :disabled="firmwareBusy"
-          @click="$emit('open-usb-access')"
+          :tabindex="firmwareBusy ? -1 : 0"
+          @click="$emit('open-usb-access', $event.currentTarget)"
         />
       </v-list>
     </v-card>
-    <UnitSwitch class="unit-switch mb-2" />
+    <div class="help-shortcuts mx-2 mb-3">
+      <v-divider class="mb-2" />
+      <v-list-item
+        class="open-manual"
+        nav
+        density="compact"
+        min-height="40"
+        prepend-icon="mdi-book-open-page-variant"
+        prepend-gap="10"
+        title="User Manual"
+        :to="manual.link"
+        :disabled="isItemDisabled(manual)"
+        :tabindex="isItemDisabled(manual) ? -1 : 0"
+        @click.prevent="enterPage(manual)"
+        @keydown.enter.exact.prevent="enterPage(manual)"
+      />
+      <button
+        type="button"
+        class="community-toggle"
+        aria-controls="community-links"
+        :aria-expanded="communityOpen"
+        @click="communityOpen = !communityOpen"
+      >
+        <v-icon icon="mdi-forum-outline" size="20" />
+        Community &amp; Support
+        <v-icon
+          :icon="communityOpen ? 'mdi-chevron-up' : 'mdi-chevron-down'"
+          size="20"
+          class="ml-auto"
+        />
+      </button>
+      <div id="community-links">
+        <CommunityLinks v-if="communityOpen" class="ml-3" />
+      </div>
+    </div>
+    <div class="preferences mx-4 mt-auto">
+      <UnitSwitch />
+      <v-switch
+        v-model="themePreference"
+        class="theme-switch"
+        label="Dark Mode"
+        role="switch"
+        true-value="dark"
+        false-value="light"
+        true-icon="mdi-weather-night"
+        false-icon="mdi-weather-sunny"
+        color="primary"
+        hide-details
+        inset
+      />
+    </div>
   </v-navigation-drawer>
 </template>
 
 <script>
-import { mapActions, mapState } from "pinia";
+import { mapState } from "pinia";
 import { useAppStore } from "@/store";
+import { themePreference } from "@/plugins/vuetify.js";
 import { getConfigs } from "@/services/configService";
 import { getEvents } from "@/services/eventService";
 import { getTimers } from "@/services/timerService";
 import { getLogData } from "@/services/logService";
-import { CATS_FLIGHTS_HOME_URL } from "@/shared/flights";
+import CommunityLinks from "./CommunityLinks.vue";
 import UnitSwitch from "./UnitSwitch.vue";
 
 export default {
   name: "NavigationPanel",
   components: {
+    CommunityLinks,
     UnitSwitch,
   },
   props: {
@@ -92,23 +134,29 @@ export default {
     modelValue: { type: Boolean, default: null },
     usbSetupAvailable: Boolean,
   },
-  emits: ["update:modelValue", "open-usb-access"],
+  emits: ["update:modelValue", "open-usb-access", "enter-page"],
+  setup() {
+    return { themePreference };
+  },
   data() {
     return {
-      flightsUrl: CATS_FLIGHTS_HOME_URL,
+      manual: { link: "/manual" },
+      communityOpen: false,
     };
   },
   computed: {
     ...mapState(useAppStore, ["active", "changedTab", "firmwareBusy"]),
   },
   methods: {
-    ...mapActions(useAppStore, ["showErrorSnackbar"]),
-    async openFlights() {
-      try {
-        await window.cats.app.openExternal(this.flightsUrl);
-      } catch (error) {
-        this.showErrorSnackbar(error.message);
-      }
+    isItemDisabled(item) {
+      return (
+        this.firmwareBusy ||
+        (item.requiresBoard && !this.active) ||
+        (!!this.changedTab && this.$route.path !== item.link)
+      );
+    },
+    enterPage(item) {
+      if (!this.isItemDisabled(item)) this.$emit("enter-page", item.link);
     },
     discard() {
       switch (this.changedTab) {
@@ -135,7 +183,7 @@ export default {
   flex-direction: column;
 }
 
-.navigation-panel :deep(.v-alert) {
+.navigation-panel :deep(.v-navigation-drawer__content > *) {
   flex: 0 0 auto;
 }
 
@@ -145,18 +193,76 @@ export default {
 }
 
 .navigation-panel :deep(.v-list-item--active) {
-  background: rgba(255, 167, 38, 0.3);
+  background: rgba(var(--v-accent-soft));
+  color: rgb(var(--v-theme-accent-text));
+  box-shadow: inset 3px 0 rgb(var(--v-theme-primary));
 }
 
 .navigation-panel :deep(.v-list-item--active .v-list-item__overlay) {
   opacity: 0;
 }
 
-.flights-link__arrow {
-  margin-inline-start: 3px;
+.navigation-panel :deep(.v-list-item--active .v-list-item-title) {
+  font-weight: 600;
 }
 
-.unit-switch {
-  margin-top: auto;
+.navigation-panel .unsaved-alert {
+  background: rgba(var(--v-accent-soft));
+  color: rgb(var(--v-theme-on-surface));
+}
+
+.navigation-panel .unsaved-alert :deep(.v-alert__underlay) {
+  opacity: 0;
+}
+
+.navigation-panel .unsaved-alert :deep(.v-icon) {
+  color: rgb(var(--v-theme-warning));
+}
+
+.navigation-panel .unsaved-alert .v-btn {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.help-shortcuts button {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  text-align: left;
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.help-shortcuts button:hover {
+  background: rgb(var(--v-theme-surface-light));
+}
+
+.preferences :deep(.v-switch__track) {
+  opacity: 0.72;
+}
+
+.preferences :deep(.v-selection-control--dirty .v-switch__track) {
+  background-color: rgb(var(--v-theme-primary));
+  opacity: 1;
+}
+
+.preferences :deep(.v-switch__thumb) {
+  background-color: rgb(var(--v-theme-surface));
+  color: rgb(var(--v-theme-on-surface));
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.38);
+}
+
+.preferences :deep(.v-selection-control--dirty .v-switch__thumb) {
+  background-color: rgb(var(--v-theme-on-primary));
+  color: rgb(var(--v-theme-primary));
 }
 </style>

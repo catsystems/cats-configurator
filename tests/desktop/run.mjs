@@ -8,7 +8,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const [mode = "no-board", ...args] = process.argv.slice(2);
@@ -56,7 +55,7 @@ if (serialPort && process.platform !== "win32") {
   accessSync(serialPort, constants.R_OK | constants.W_OK);
 }
 
-const root = fileURLToPath(new URL("../../", import.meta.url));
+const root = join(import.meta.dirname, "../..");
 const fixtureDirectory = mkdtempSync(join(tmpdir(), "cats-desktop-test-"));
 try {
   const result = spawnSync(
@@ -71,6 +70,7 @@ try {
       env: {
         ...process.env,
         CATS_DESKTOP_TEST_MODE: mode,
+        CATS_DESKTOP_TEST_EXPORT_DIR: fixtureDirectory,
         CATS_DESKTOP_TEST_VEGA_PORT: serialPort,
         CATS_DESKTOP_TEST_WITH_GS: values["with-gs"] ? "1" : "",
         CATS_DESKTOP_TEST_VEGA_LOG: values.log ? resolve(values.log) : "",

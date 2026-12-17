@@ -5,18 +5,23 @@ mod flight_log;
 mod handoff;
 #[cfg(target_os = "macos")]
 mod macos_vega_disk;
+mod manual;
 mod preflight;
 mod profile;
 mod protocol;
 mod serial;
 mod usb_access;
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{Arc, LazyLock},
+    time::Duration,
+};
 
 use error::HostError;
 use events::{EventBus, HostEvent};
 use flight_log::FlightLogManager;
 use handoff::HandoffManager;
+use jiff::Timestamp;
 use protocol::{parse_config_response, parse_config_responses, parse_data, validate_key};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -26,6 +31,10 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::UpdaterExt;
+
+fn utc_timestamp() -> String {
+    format!("{:.3}", Timestamp::now())
+}
 
 struct AppState {
     events: Arc<EventBus>,
@@ -78,9 +87,8 @@ fn is_allowed_external_url(parsed: &url::Url) -> bool {
             Some("catsystems.io") => {
                 parsed.path() == "/flights"
                     || parsed.path().starts_with("/flights/")
-                    || (parsed.path() == "/manual"
-                        && parsed.query().is_none()
-                        && parsed.fragment() == Some("loc-21"))
+                    || parsed.as_str() == "https://catsystems.io/contact"
+                    || parsed.as_str() == "https://catsystems.io/manual#loc-21"
             }
             Some("github.com") => {
                 parsed
@@ -88,7 +96,12 @@ fn is_allowed_external_url(parsed: &url::Url) -> bool {
                     .and_then(|mut segments| segments.next())
                     == Some("catsystems")
             }
-            _ => false,
+            _ => matches!(
+                parsed.as_str(),
+                "https://discord.gg/r7ErmSNvsy"
+                    | "https://git-scm.com/"
+                    | "https://www.python.org/"
+            ),
         }
 }
 
@@ -735,6 +748,10 @@ async fn selected_folder(
     app: &tauri::AppHandle,
     title: &str,
 ) -> Result<Option<std::path::PathBuf>, HostError> {
+    #[cfg(feature = "desktop-test")]
+    if let Some(path) = std::env::var_os("CATS_DESKTOP_TEST_EXPORT_DIR") {
+        return Ok(Some(path.into()));
+    }
     let (sender, receiver) = tokio::sync::oneshot::channel();
     app.dialog()
         .file()
@@ -765,7 +782,7 @@ async fn profile_export(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Value, HostError> {
-    let date = chrono::Utc::now().format("%Y-%m-%d");
+    let date = Timestamp::now().strftime("%Y-%m-%d");
     let Some(path) = selected_path(
         &app,
         "Export CATS configuration profile",
@@ -1080,10 +1097,12 @@ async fn remove_board_flight_log(state: &AppState, name: &str) -> Result<Value, 
         .serial
         .execute_unlocked("ls /flights".into(), CommandOptions::default())
         .await?;
-    let expression = regex::Regex::new(r"flight_(\d{5})").expect("valid flight name expression");
+    static FLIGHT_NAME: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"flight_(\d{5})").expect("valid flight name expression")
+    });
     let mut matches = listing
         .iter()
-        .flat_map(|line| expression.captures_iter(line))
+        .flat_map(|line| FLIGHT_NAME.captures_iter(line))
         .filter_map(|capture| capture.get(1).map(|value| value.as_str().to_string()))
         .filter(|value| {
             value
@@ -1187,7 +1206,7 @@ async fn flight_log_export_csv(
 async fn flight_log_export_html(
     app: tauri::AppHandle,
     session_id: String,
-    use_imperial_units: bool,
+    options: Value,
     state: State<'_, AppState>,
 ) -> Result<Value, HostError> {
     let session = state.flight_logs.session(&session_id).await?;
@@ -1204,9 +1223,16 @@ async fn flight_log_export_html(
             &folder.join(format!("{}.html", flight_log::export_name(&stem, "plots"))),
         )
         .await?;
+    let viewer = app
+        .asset_resolver()
+        .get("flight-plots.js".into())
+        .filter(|asset| asset.mime_type.contains("javascript"))
+        .ok_or_else(|| HostError::new("export_failed", "The flight plot viewer is missing."))?;
+    let script = std::str::from_utf8(&viewer.bytes)
+        .map_err(|error| HostError::new("export_failed", error.to_string()))?;
     std::fs::write(
         &output,
-        flight_log::standalone_html(&session.flight_log, use_imperial_units)?,
+        flight_log::standalone_html(&session.flight_log, &options, script)?,
     )
     .map_err(|error| HostError::new("export_failed", error.to_string()))?;
     Ok(json!(output.to_string_lossy()))
@@ -1215,23 +1241,27 @@ async fn flight_log_export_html(
 #[tauri::command]
 async fn flight_log_save_original(
     app: tauri::AppHandle,
-    session_id: String,
+    session_id: Option<String>,
+    log_id: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<Value, HostError> {
-    let session = state.flight_logs.session(&session_id).await?;
+    let file = state
+        .flight_logs
+        .original(session_id.as_deref(), log_id.as_deref())
+        .await?;
     let Some(path) = selected_path(
         &app,
         "Save flight log",
         "CATS flight log",
         "cfl",
-        Some(session.name.clone()),
+        Some(file.name),
     )
     .await?
     else {
         return Ok(Value::Null);
     };
     let path = state.flight_logs.assert_destination(&path).await?;
-    std::fs::write(&path, session.bytes)
+    std::fs::write(&path, file.bytes)
         .map_err(|error| HostError::new("save_failed", error.to_string()))?;
     Ok(json!(path.to_string_lossy()))
 }
@@ -1239,13 +1269,17 @@ async fn flight_log_save_original(
 #[tauri::command]
 async fn flight_log_open_in_flights(
     app: tauri::AppHandle,
-    session_id: String,
+    session_id: Option<String>,
+    log_id: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<Value, HostError> {
-    let session = state.flight_logs.session(&session_id).await?;
+    let file = state
+        .flight_logs
+        .original(session_id.as_deref(), log_id.as_deref())
+        .await?;
     state
         .handoff
-        .start(app, session, Arc::clone(&state.events))
+        .start(app, file, Arc::clone(&state.events))
         .await
 }
 
@@ -1342,7 +1376,12 @@ pub fn run() {
             }
         })
         .invoke_handler(|invoke| {
-            if invoke.message.webview().state::<AppState>().firmware.busy()
+            if invoke
+                .message
+                .webview_ref()
+                .state::<AppState>()
+                .firmware
+                .busy()
                 && !command_allowed_during_firmware(invoke.message.command())
             {
                 invoke.resolver.reject(HostError::new(
@@ -1359,6 +1398,8 @@ pub fn run() {
                 firmware_cancel,
                 initialize_host,
                 app_open_external,
+                manual::manual_catalog,
+                manual::manual_download,
                 usb_access::app_usb_access_status,
                 usb_access::app_enable_usb_access,
                 app_check_update,
@@ -1467,12 +1508,17 @@ mod tests {
     }
 
     #[test]
-    fn external_links_allow_canonical_flights_vega_manual_and_cats_github() {
+    fn external_links_allow_only_approved_flights_manual_and_community_destinations() {
         for link in [
             "https://catsystems.io/flights",
             "https://catsystems.io/flights/",
             "https://catsystems.io/flights/analyze",
             "https://catsystems.io/manual#loc-21",
+            "https://catsystems.io/contact",
+            "https://discord.gg/r7ErmSNvsy",
+            "https://github.com/catsystems/cats-configurator/issues",
+            "https://git-scm.com/",
+            "https://www.python.org/",
             "https://github.com/catsystems/cats-configurator/releases",
         ] {
             assert!(
@@ -1493,6 +1539,11 @@ mod tests {
             "https://catsystems.io/manual#loc-22",
             "https://catsystems.io/manual?next=/shop#loc-21",
             "https://github.com/other/cats-configurator",
+            "https://discord.gg/another-server",
+            "https://discord.gg/r7ErmSNvsy?next=bad",
+            "https://catsystems.io/contact?next=bad",
+            "https://www.python.org/downloads",
+            "https://git-scm.com.evil.example/",
         ] {
             assert!(
                 !super::is_allowed_external_url(&url::Url::parse(link).unwrap()),

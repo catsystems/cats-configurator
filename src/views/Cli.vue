@@ -2,8 +2,8 @@
   <v-container fluid class="cli-view d-flex flex-column">
     <v-card
       id="cli_card"
-      theme="catsDark"
-      color="grey-darken-4"
+      theme="dark"
+      color="surface"
       class="cli-output mb-2"
       ref="cli_card"
     >
@@ -12,7 +12,7 @@
           <div v-if="response.includes('^._.^')" class="mb-1">
             <span v-text="response" />
           </div>
-          <div v-else class="text-white" style="white-space: pre-line">
+          <div v-else style="white-space: pre-line">
             <v-divider v-if="response === '\n'" class="mt-1" />
             <span v-text="response" />
           </div>

@@ -25,10 +25,37 @@ read-only. Configurator reads the selected log directly from the drive.
 If a previous version of the helper is installed, choose **Upgrade Vega log
 access** and approve the upgrade once.
 
+## Offline manual and support
+
+Open **User Manual** on the welcome page or in the sidebar to read it in
+the main workspace. The complete manual, figures and audio examples work
+offline from the first launch. **Contents** stays open as you move between
+chapters. Drag the divider to resize the list, or focus it and use the
+arrow keys. Double-click the divider to restore the default size. In narrow
+windows the list sits above the text.
+
+Press Cmd+F on macOS or Ctrl+F on Windows and Linux to search. The first
+match is highlighted as you type. A preview shows its section and
+surrounding text. Use the arrows next to the match count or press Enter
+and Shift+Enter to move forward and back. Select **All matches** to
+preview other passages and jump to one. Escape clears the search.
+Select an image to enlarge it.
+
+**Community & Support** includes CATS Flights, Discord, GitHub, issue
+reporting, the contact form and a support email address you can copy
+offline. **Flight Logs** stays available in the main navigation for
+working with local files.
+
+Configurator checks for manual changes in the background when online, once
+a day after a successful check. Choose **Available offline** in the reader
+to check immediately. The reader keeps your place while an update downloads.
+Reopen it to see the new edition. An interrupted update leaves the previous
+edition available.
+
 ## Requirements
 
-- Node.js 24.15 or newer (within Node.js 24 LTS) and npm 11 or newer
-- Current stable Rust with Cargo
+- Node.js 24.22.1 or newer within Node.js 24 LTS and npm 11 or newer
+- Stable Rust 1.94 or newer with Cargo
 - Windows: the Microsoft C++ build tools and WebView2
 - macOS: Xcode command-line tools (the app uses WKWebView)
 - Linux: WebKitGTK 4.1 and the native build dependencies below
@@ -37,12 +64,17 @@ access** and approve the upgrade once.
 On Debian or Ubuntu:
 
 ```sh
-sudo apt-get install libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libudev-dev patchelf xdg-utils
+sudo apt-get install build-essential libwebkit2gtk-4.1-dev libayatana-appindicator3-dev gstreamer1.0-plugins-good librsvg2-dev libudev-dev libssl-dev pkg-config patchelf xdg-utils
 ```
+
+The offline manual uses GStreamer for audio examples on Linux. For an
+AppImage or source build, install `gst-plugins-good` on Arch or Omarchy,
+or `gstreamer1.0-plugins-good` on Debian or Ubuntu. Restart Configurator
+after installing the plugins. The text and figures work without MP3 support.
 
 Linux users need access to the Vega serial device. The Debian and Arch packages
 install the CATS device rule for the active desktop user. For AppImage and source builds,
-choose **Enable CATS USB access** in Configurator's sidebar and approve the
+choose **Enable CATS USB Access** in Configurator's sidebar and approve the
 one-time system prompt. A Terminal setup option is available in the dialog.
 
 ### Install on Arch Linux or Omarchy
@@ -66,6 +98,24 @@ npm installs the renderer dependencies and invokes the Tauri CLI. Cargo builds
 the native backend and shell. `npm run dev` runs only the Vite server; use
 `npm start` to launch the working desktop app with its native host.
 
+### Refresh the bundled manual
+
+Normal builds use the files checked into `src/assets/manual`. To refresh them,
+run `npm run manual:bundle -- <commit-sha>` with a full commit ID from
+[cats-embedded](https://github.com/catsystems/cats-embedded/tree/main/docs).
+Review the generated manifest, text and media together. The importer keeps
+the original HTML and Git file IDs and converts PNGs to lossless WebP when
+smaller. It also bundles five audio examples from the
+[CATS website](https://catsystems.io/manual). These clips are refreshed with
+the app because they are separate from the documentation repository.
+
+The native updater checks the repository's `main` revision over HTTPS. When
+the revision changes, it compares the Git tree against the local file IDs
+and verifies each changed file against that revision. The reader accepts a
+limited set of document elements, resolves images locally and saves the
+complete change in one IndexedDB transaction. The bundled copy remains
+available if the cache cannot be read.
+
 ## Verification
 
 For AI-assisted checks on Windows, Linux, and macOS, copy the
@@ -78,6 +128,26 @@ For the native no-board smoke suite, run `npm run build:desktop-test` followed b
 `npm run test:desktop`. CI runs it on Windows, Linux, and macOS. See the
 [desktop test procedure](skills/cats-configurator-test/references/desktop.md#native-webdriverio-suite)
 for the Linux virtual display command and the checks that need a physical bench.
+
+The desktop test build pins the WebdriverIO Tauri service and its embedded
+driver to the 2.0 preview series. The 1.x service requires WebdriverIO 9 and
+its Rust driver conflicts with Tauri 2.13's GTK bindings. These packages are
+only used for desktop tests. The npm overrides keep the test tools on patched
+versions of `css-what`, `glob`, and `minimatch`. Cheerio also uses the newer
+`encoding-sniffer` to avoid the deprecated `whatwg-encoding` package.
+
+CI checks both lockfiles before packaging. It blocks known Rust vulnerabilities
+and high or critical npm findings, including development dependencies bundled
+in the renderer. RustSec maintenance warnings remain visible. To run these
+checks locally, install `cargo-audit` with `cargo install cargo-audit --locked`
+and run both commands from the repository root.
+
+```sh
+cargo audit --file src-tauri/Cargo.lock
+npm audit --include=dev --audit-level=high
+```
+
+Run the remaining checks with the project dependencies installed.
 
 ```sh
 npm run lint

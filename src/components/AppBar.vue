@@ -1,7 +1,7 @@
 <template>
   <v-app-bar
-    color="grey-darken-4"
-    theme="catsDark"
+    color="surface"
+    theme="dark"
     :height="stacked ? 104 : 64"
     :class="{ 'app-bar--compact': compact, 'app-bar--stacked': stacked }"
   >
@@ -108,7 +108,7 @@ import { computed } from "vue";
 import { mapActions, mapState } from "pinia";
 import { useDisplay } from "vuetify";
 import { useAppStore } from "@/store";
-import logoImage from "@/assets/logos/logo_white_small.png";
+import logoImage from "@/assets/logos/logo.svg";
 import {
   SERIAL_PORT_POLL_INTERVAL_MS,
   allowManualVegaConnection,
@@ -180,7 +180,12 @@ export default {
         const browsingVegaLogs =
           this.$route.path === "/flight-logs" &&
           navigator.userAgent.includes("Macintosh");
-        if (!this.firmwareBusy && !browsingVegaLogs) this.$router.push("/");
+        if (
+          !this.firmwareBusy &&
+          !browsingVegaLogs &&
+          this.$route.path !== "/manual"
+        )
+          this.$router.push("/");
       }),
     );
     void this.getPorts();
@@ -297,7 +302,7 @@ export default {
   align-items: center;
   height: 48px;
   margin-inline-start: 20px;
-  color: #f5f5f4;
+  color: rgb(var(--v-theme-on-surface));
   text-decoration: none;
 }
 
@@ -331,10 +336,11 @@ export default {
 }
 
 .app-brand__product {
-  color: rgb(var(--v-theme-primary));
+  color: rgb(var(--v-theme-accent-text));
 }
 
 .app-brand__tagline {
+  color: rgb(var(--v-theme-muted));
   margin-top: 3px;
   font-size: 10.5px;
   font-weight: 400;
@@ -349,7 +355,7 @@ export default {
 }
 
 .port-selector {
-  width: 220px;
+  width: 268px;
   min-width: 0;
 }
 
@@ -380,9 +386,22 @@ export default {
   flex: 1 1 auto;
 }
 
-.v-btn--disabled.bg-primary {
-  background-color: #424242 !important;
-  color: rgba(255, 255, 255, 0.3) !important;
+.v-app-bar {
+  box-shadow: inset 0 -1px rgb(var(--v-border-color));
+}
+
+.port-selector :deep(.v-field--disabled) {
   opacity: 1;
+  background: rgb(var(--v-theme-surface-raised));
+  color: rgb(var(--v-theme-muted));
+  box-shadow: inset 0 0 0 1px rgb(var(--v-border-color));
+}
+
+.port-selector :deep(.v-field--disabled .v-field-label) {
+  opacity: 1;
+}
+
+.port-selector :deep(.v-field--disabled .v-field__overlay) {
+  opacity: 0;
 }
 </style>

@@ -24,7 +24,6 @@
                       v-if="displayData[key].type === 'SELECT'"
                       v-model="displayData[key].value"
                       :items="displayData[key].allowedValues"
-                      solo
                       density="compact"
                       hide-details
                     ></v-select>
@@ -44,7 +43,6 @@
                       :hint="displayData[key].allowedRange.join(' to ')"
                       type="number"
                       hide-details="auto"
-                      solo
                       density="compact"
                     >
                       <template #append-inner>
@@ -72,7 +70,6 @@
                       :hint="displayData[key].allowedRange.join(' to ')"
                       type="text"
                       hide-details="auto"
-                      solo
                       density="compact"
                     >
                       <template #append-inner>
@@ -86,7 +83,8 @@
             <v-card-actions>
               <v-btn
                 color="error"
-                variant="elevated"
+                :variant="$vuetify.theme.current.dark ? 'elevated' : 'outlined'"
+                class="reset-config"
                 block
                 @click="resetConfig"
               >
@@ -152,7 +150,6 @@
                         v-if="displayData[key].type === 'SELECT'"
                         v-model="displayData[key].value"
                         :items="displayData[key].allowedValues"
-                        solo
                         density="compact"
                         hide-details
                       ></v-select>
@@ -172,7 +169,6 @@
                         :hint="displayData[key].allowedRange.join(' to ')"
                         type="number"
                         hide-details="auto"
-                        solo
                         density="compact"
                       >
                         <template #append-inner>
@@ -200,7 +196,6 @@
                         :hint="displayData[key].allowedRange.join(' to ')"
                         type="text"
                         hide-details="auto"
-                        solo
                         density="compact"
                       >
                         <template #append-inner>
@@ -247,7 +242,6 @@
                         v-if="displayData[key].type === 'SELECT'"
                         v-model="displayData[key].value"
                         :items="displayData[key].allowedValues"
-                        solo
                         density="compact"
                         hide-details
                       ></v-select>
@@ -267,7 +261,6 @@
                         :hint="displayData[key].allowedRange.join(' to ')"
                         type="number"
                         hide-details="auto"
-                        solo
                         density="compact"
                       >
                         <template #append-inner>
@@ -295,7 +288,6 @@
                         :hint="displayData[key].allowedRange.join(' to ')"
                         type="text"
                         hide-details="auto"
-                        solo
                         density="compact"
                       >
                         <template #append-inner>
@@ -575,6 +567,10 @@ export default {
 </script>
 
 <style scoped>
+.reset-config.v-theme--light {
+  font-weight: 550;
+}
+
 .config-card :deep(.v-card-title) {
   min-height: 64px;
   padding: 16px;

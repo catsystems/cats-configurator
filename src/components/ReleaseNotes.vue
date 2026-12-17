@@ -76,13 +76,13 @@ export default {
 }
 .release-notes :deep(th),
 .release-notes :deep(td) {
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.2);
+  border: 1px solid rgb(var(--v-border-color));
   padding: 0.45em 0.65em;
   text-align: left;
 }
 .release-notes :deep(code),
 .release-notes :deep(pre) {
-  background: rgba(var(--v-theme-on-surface), 0.06);
+  background: rgb(var(--v-theme-surface-light));
   border-radius: 4px;
   padding: 0.15em 0.3em;
 }
@@ -91,11 +91,11 @@ export default {
   overflow-x: auto;
 }
 .release-notes :deep(a) {
-  color: rgb(var(--v-theme-primary));
+  color: rgb(var(--v-theme-accent-text));
   text-decoration: underline;
 }
 .release-notes :deep(blockquote) {
-  border-left: 3px solid rgba(var(--v-theme-on-surface), 0.25);
+  border-left: 3px solid rgb(var(--v-border-color));
   padding-left: 1em;
   margin-bottom: 1em;
 }

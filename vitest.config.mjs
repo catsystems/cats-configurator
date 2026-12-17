@@ -1,16 +1,14 @@
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 import vue from "@vitejs/plugin-vue";
-
-const projectRoot = path.dirname(fileURLToPath(import.meta.url));
+import vuetify from "vite-plugin-vuetify";
 
 export default defineConfig({
-  root: projectRoot,
-  plugins: [vue()],
+  root: import.meta.dirname,
+  plugins: [vue(), vuetify({ autoImport: true })],
   resolve: {
     alias: {
-      "@": path.resolve(projectRoot, "src"),
+      "@": path.join(import.meta.dirname, "src"),
     },
   },
   test: {

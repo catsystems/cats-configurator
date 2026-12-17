@@ -2,9 +2,10 @@ use std::{
     collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
-use chrono::Local;
+use jiff::ZonedDateTime;
 use serde_json::{Map, Value, json};
 use tokio::sync::Mutex;
 use uuid::Uuid;
@@ -13,7 +14,11 @@ use crate::error::HostError;
 
 pub const MAX_FLIGHT_LOG_BYTES: u64 = 64 * 1024 * 1024;
 
-#[derive(Clone)]
+pub struct FlightLogFile {
+    pub name: String,
+    pub bytes: Vec<u8>,
+}
+
 pub struct FlightLogSession {
     pub id: Uuid,
     pub source: String,
@@ -88,7 +93,7 @@ struct FlightLogState {
     protected_roots: HashSet<PathBuf>,
     onboard: HashMap<Uuid, OnboardLog>,
     hidden_names: HashSet<String>,
-    session: Option<FlightLogSession>,
+    session: Option<Arc<FlightLogSession>>,
 }
 
 #[derive(Default)]
@@ -161,7 +166,6 @@ pub fn parse_flight_log(bytes: &[u8]) -> Value {
             break;
         };
         index += 8;
-        first_ts.get_or_insert(ts);
         let sensor_id = record_type & 0x0f;
         let kind = record_type & !0x0f;
         let record = match kind {
@@ -293,19 +297,21 @@ pub fn parse_flight_log(bytes: &[u8]) -> Value {
             _ => break,
         };
         push(object, record.0, record.1);
-        last_ts = Some(ts);
+        // Interleaved streams can arrive out of order. Only complete records
+        // contribute to the time range shared by the viewer and HTML exports.
+        first_ts = Some(first_ts.unwrap_or(ts).min(ts));
+        last_ts = Some(last_ts.unwrap_or(ts).max(ts));
     }
     let first = first_ts.map(f64::from).unwrap_or(-1.0);
     let last = last_ts.map(f64::from).unwrap_or(-1.0);
     object.insert("byteCount".into(), json!(index));
-    object.insert("firstTs".into(), json!(first));
-    object.insert("lastTs".into(), json!(last));
     let zero = object["eventInfo"]
         .as_array()
         .into_iter()
         .flatten()
-        .find(|event| event["event"] == 2)
-        .and_then(|event| event["ts"].as_f64())
+        .filter(|event| event["event"] == 2)
+        .filter_map(|event| event["ts"].as_f64())
+        .min_by(f64::total_cmp)
         .unwrap_or(first);
     object.insert("firstTs".into(), json!((first - zero) / 1000.0));
     object.insert("lastTs".into(), json!((last - zero) / 1000.0));
@@ -456,11 +462,11 @@ impl FlightLogManager {
             .lock()
             .await
             .session
-            .as_ref()
+            .as_deref()
             .map(FlightLogSession::public)
     }
 
-    pub async fn session(&self, id: &str) -> Result<FlightLogSession, HostError> {
+    pub async fn session(&self, id: &str) -> Result<Arc<FlightLogSession>, HostError> {
         let id = Uuid::parse_str(id)
             .map_err(|_| HostError::new("invalid_session", "Flight-log session ID is invalid."))?;
         self.state
@@ -478,8 +484,34 @@ impl FlightLogManager {
             })
     }
 
+    pub async fn original(
+        &self,
+        session_id: Option<&str>,
+        log_id: Option<&str>,
+    ) -> Result<FlightLogFile, HostError> {
+        match (session_id, log_id) {
+            (Some(id), None) => {
+                let session = self.session(id).await?;
+                Ok(FlightLogFile {
+                    name: session.name.clone(),
+                    bytes: session.bytes.clone(),
+                })
+            }
+            (None, Some(id)) => self.read_onboard(id).await,
+            _ => Err(HostError::new(
+                "invalid_log",
+                "Select either the current flight log or one onboard flight log.",
+            )),
+        }
+    }
+
     pub async fn load_path(&self, path: PathBuf, source: &str) -> Result<Value, HostError> {
         self.state.lock().await.session = None;
+        let file = Self::read_path(path)?;
+        Ok(self.open_file(file, source).await)
+    }
+
+    fn read_path(path: PathBuf) -> Result<FlightLogFile, HostError> {
         let requested = fs::symlink_metadata(&path)
             .map_err(|error| HostError::new("flight_log_read_failed", error.to_string()))?;
         if requested.file_type().is_symlink() {
@@ -530,19 +562,19 @@ impl FlightLogManager {
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
-        Ok(self.load_bytes(name, source, bytes).await)
+        Ok(FlightLogFile { name, bytes })
     }
 
-    async fn load_bytes(&self, name: String, source: &str, bytes: Vec<u8>) -> Value {
+    async fn open_file(&self, file: FlightLogFile, source: &str) -> Value {
         let session = FlightLogSession {
             id: Uuid::new_v4(),
             source: source.into(),
-            name,
-            flight_log: parse_flight_log(&bytes),
-            bytes,
+            name: file.name,
+            flight_log: parse_flight_log(&file.bytes),
+            bytes: file.bytes,
         };
         let public = session.public();
-        self.state.lock().await.session = Some(session);
+        self.state.lock().await.session = Some(Arc::new(session));
         public
     }
 
@@ -705,6 +737,11 @@ impl FlightLogManager {
     }
 
     pub async fn open_onboard(&self, id: &str) -> Result<Value, HostError> {
+        let file = self.read_onboard(id).await?;
+        Ok(self.open_file(file, "onboard").await)
+    }
+
+    async fn read_onboard(&self, id: &str) -> Result<FlightLogFile, HostError> {
         let id = Uuid::parse_str(id)
             .map_err(|_| HostError::new("invalid_log", "Onboard flight-log ID is invalid."))?;
         let (root, log) = {
@@ -727,14 +764,13 @@ impl FlightLogManager {
                         "Rejected a flight log outside the selected CATS drive.",
                     ));
                 }
-                self.load_path(real, "onboard").await
+                Self::read_path(real)
             }
             #[cfg(target_os = "macos")]
-            OnboardLocation::Vega(volume, file) => {
-                self.state.lock().await.session = None;
-                let bytes = volume.read(&file).await?;
-                Ok(self.load_bytes(log.name, "onboard", bytes).await)
-            }
+            OnboardLocation::Vega(volume, file) => Ok(FlightLogFile {
+                name: log.name,
+                bytes: volume.read(&file).await?,
+            }),
         }
     }
 
@@ -771,11 +807,8 @@ impl FlightLogManager {
     }
 
     pub async fn assert_destination(&self, destination: &Path) -> Result<PathBuf, HostError> {
-        let destination = if destination.is_absolute() {
-            destination.to_path_buf()
-        } else {
-            std::env::current_dir().unwrap().join(destination)
-        };
+        let destination = std::path::absolute(destination)
+            .map_err(|error| HostError::new("invalid_destination", error.to_string()))?;
         let parent = fs::canonicalize(destination.parent().unwrap_or(Path::new(".")))
             .map_err(|error| HostError::new("invalid_destination", error.to_string()))?;
         let state = self.state.lock().await;
@@ -915,32 +948,42 @@ pub fn to_csv(records: &Value) -> Result<String, HostError> {
 }
 
 pub fn export_name(name: &str, suffix: &str) -> String {
-    format!("{name}_{suffix}_{}", Local::now().format("%m%d%Y_%H%M%S"))
+    export_name_at(name, suffix, &ZonedDateTime::now())
 }
 
-pub fn standalone_html(flight_log: &Value, imperial: bool) -> Result<String, HostError> {
+fn export_name_at(name: &str, suffix: &str, local: &ZonedDateTime) -> String {
+    format!("{name}_{suffix}_{}", local.strftime("%m%d%Y_%H%M%S"))
+}
+
+pub fn standalone_html(
+    flight_log: &Value,
+    options: &Value,
+    viewer: &str,
+) -> Result<String, HostError> {
     let template = include_str!("../../templates/plots.html");
-    let plotly = include_str!("../../node_modules/plotly.js-dist-min/plotly.min.js")
-        .replace("</script", "<\\/script");
-    let data = serde_json::to_string(flight_log)
+    let data = serde_json::to_string(&(flight_log, options))
         .map_err(|error| HostError::new("flight_log_encode_failed", error.to_string()))?
         .replace('<', "\\u003c")
         .replace('>', "\\u003e")
         .replace('\u{2028}', "\\u2028")
         .replace('\u{2029}', "\\u2029");
     Ok(template
-        .replacen("/* PLOTLY_PLACEHOLDER */", &plotly, 1)
-        .replacen("/* FLIGHTLOG_PLACEHOLDER */", &data, 1)
-        .replacen(
-            "/* USE_IMPERIAL_UNITS_PLACEHOLDER */",
-            if imperial { "true" } else { "false" },
-            1,
-        ))
+        .replacen("/* VIEWER */", &viewer.replace("</script", "<\\/script"), 1)
+        .replacen("/* FLIGHT_DATA */", &data, 1))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn export_names_use_local_calendar_date_and_time() {
+        let local = "2026-01-01T00:05:09+01:00[+01:00]".parse().unwrap();
+        assert_eq!(
+            export_name_at("flight", "plots", &local),
+            "flight_plots_01012026_000509"
+        );
+    }
 
     #[test]
     fn orientation_records_support_both_firmware_scales() {
@@ -975,13 +1018,48 @@ mod tests {
     }
 
     #[test]
+    fn time_bounds_span_complete_records_in_any_order() {
+        let mut bytes = b"3.1.0\0".to_vec();
+        for time in [3000_u32, 2000] {
+            bytes.extend_from_slice(&time.to_le_bytes());
+            bytes.extend_from_slice(&0x400_u32.to_le_bytes());
+            bytes.extend_from_slice(&2_u32.to_le_bytes());
+            bytes.extend_from_slice(&0_u32.to_le_bytes());
+        }
+        for time in [1000_u32, 5000, 4000] {
+            bytes.extend_from_slice(&time.to_le_bytes());
+            bytes.extend_from_slice(&0x40_u32.to_le_bytes());
+            bytes.extend_from_slice(&[0; 12]);
+        }
+        // A trailing header without its payload must not stretch the plot.
+        bytes.extend_from_slice(&9000_u32.to_le_bytes());
+        bytes.extend_from_slice(&0x40_u32.to_le_bytes());
+        let log = parse_flight_log(&bytes);
+        assert_eq!(log["firstTs"], -1.0);
+        assert_eq!(log["lastTs"], 3.0);
+        assert_eq!(log["eventInfo"][0]["ts"], 1.0);
+        assert_eq!(log["eventInfo"][1]["ts"], 0.0);
+        assert_eq!(log["flightInfo"][1]["ts"], 3.0);
+        assert_eq!(log["flightInfo"][2]["ts"], 2.0);
+    }
+
+    #[test]
     fn csv_and_inline_html_escape_untrusted_values() {
         let csv = to_csv(&json!([{ "ts": 1, "label": "A, \"quoted\"\nvalue" }])).unwrap();
         assert!(csv.contains("\"A, \"\"quoted\"\"\nvalue\""));
-        let html = standalone_html(&json!({ "label": "</script>" }), true).unwrap();
+        let html = standalone_html(
+            &json!({ "label": "</script>" }),
+            &json!({"units": "imperial", "definitions": [{"title":"</script><img>"}]}),
+            "const tag = '</script>';",
+        )
+        .unwrap();
         assert!(!html.contains("\"</script>\""));
-        assert!(!html.contains("/* FLIGHTLOG_PLACEHOLDER */"));
-        assert!(!html.contains("/* USE_IMPERIAL_UNITS_PLACEHOLDER */"));
+        assert!(!html.contains("<img>"));
+        assert!(html.contains(r"\u003c/script\u003e"));
+        assert!(html.contains(r"<\/script>"));
+        assert!(html.contains("\"units\":\"imperial\""));
+        assert!(!html.contains("/* FLIGHT_DATA */"));
+        assert!(!html.contains("/* VIEWER */"));
     }
 
     #[test]
@@ -1007,6 +1085,43 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["fl010.cfl", "fl002.cfl", "fl001.cfl"]
         );
+    }
+
+    #[tokio::test]
+    async fn reading_onboard_originals_preserves_the_viewed_session() {
+        let root = std::env::temp_dir().join(format!("cats-logs-{}", Uuid::new_v4()));
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("readme.txt"), "Welcome to CATS!").unwrap();
+        fs::write(root.join("fl002.cfl"), b"onboard").unwrap();
+        let manager = FlightLogManager::default();
+        let volume = manager.select_volume(root.clone()).await.unwrap();
+        let log_id = volume["logs"][0]["id"].as_str().unwrap();
+        let file = manager.original(None, Some(log_id)).await.unwrap();
+        assert_eq!(file.name, "fl002.cfl");
+        assert_eq!(file.bytes, b"onboard");
+        assert!(manager.current().await.is_none());
+
+        fs::write(root.join("local.cfl"), b"local").unwrap();
+        let viewed = manager
+            .load_path(root.join("local.cfl"), "local")
+            .await
+            .unwrap();
+        let session_id = viewed["id"].as_str().unwrap();
+        let file = manager.original(None, Some(log_id)).await.unwrap();
+        assert_eq!(file.bytes, b"onboard");
+        let local = manager.original(Some(session_id), None).await.unwrap();
+        assert_eq!(local.bytes, b"local");
+        assert!(manager.original(None, None).await.is_err());
+        assert!(
+            manager
+                .original(Some(session_id), Some(log_id))
+                .await
+                .is_err()
+        );
+        manager.clear().await;
+        assert!(manager.original(None, Some(log_id)).await.is_err());
+        assert_eq!(manager.current().await.unwrap(), viewed);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

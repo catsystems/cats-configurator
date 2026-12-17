@@ -1,10 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
-const root = fileURLToPath(new URL("../", import.meta.url));
-const cli = fileURLToPath(
-  new URL("../node_modules/@tauri-apps/cli/tauri.js", import.meta.url),
-);
+const root = join(import.meta.dirname, "..");
+const cli = join(root, "node_modules", "@tauri-apps", "cli", "tauri.js");
 const env = { ...process.env };
 
 function git(...args) {

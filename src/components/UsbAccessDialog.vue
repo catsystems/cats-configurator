@@ -8,7 +8,7 @@
   >
     <v-card>
       <v-card-title id="usb-access-title" class="px-6 pt-5 text-wrap">
-        Enable CATS USB access
+        Enable CATS USB Access
       </v-card-title>
       <v-card-text class="px-6">
         <v-alert
@@ -53,7 +53,7 @@
               >
               <v-btn variant="text" @click="checkSetup">Check setup</v-btn>
             </div>
-            <p v-if="status" class="text-caption mt-2" role="status">
+            <p v-if="status" class="text-body-small mt-2" role="status">
               {{ status }}
             </p>
           </div>
