@@ -57,12 +57,12 @@ export default {
           href: "https://github.com/catsystems/cats-configurator",
         },
         {
-          label: "Report an issue",
+          label: "Report an Issue",
           icon: "mdi-bug-outline",
           href: "https://github.com/catsystems/cats-configurator/issues",
         },
         {
-          label: "Contact us",
+          label: "Contact Us",
           icon: "mdi-headset",
           href: "https://catsystems.io/contact",
         },

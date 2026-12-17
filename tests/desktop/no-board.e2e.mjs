@@ -72,7 +72,7 @@ describe("Configurator desktop without a board", () => {
 
   it("offers the Linux USB setup while its device rule is missing", async () => {
     const status = await hostCall("app", "usbAccessStatus");
-    const setup = await $(".v-list-item=Enable CATS USB access");
+    const setup = await $(".v-list-item=Enable CATS USB Access");
     if (process.platform !== "linux") {
       assert.equal(status, null);
       assert.equal(await setup.isExisting(), false);
@@ -185,7 +185,7 @@ describe("Configurator desktop without a board", () => {
     await browser.setWindowRect(null, null, 1200, 760);
     await $(navigationToggle).waitForExist({ reverse: true });
     const toggle = await $(".community-toggle");
-    assert.equal((await $(".home-manual").getText()).trim(), "User manual");
+    assert.equal((await $(".home-manual").getText()).trim(), "User Manual");
     assert.equal(await toggle.getAttribute("aria-expanded"), "false");
     assert.equal(
       await $(
@@ -202,7 +202,7 @@ describe("Configurator desktop without a board", () => {
         (
           await links.$('a[href="https://catsystems.io/contact"]').getText()
         ).trim(),
-        "Contact us",
+        "Contact Us",
       );
       assert.deepEqual(
         await links.$$("a").map((link) => link.getAttribute("href")),
@@ -470,30 +470,28 @@ describe("Configurator desktop without a board", () => {
     await $("#app-navigation").waitForDisplayed();
   });
 
-  it("puts enabled sidebar links in the native Tab order before units", async () => {
+  it("puts enabled sidebar links before the units and theme switches in Tab order", async () => {
     // The embedded driver dispatches key events without the browser's native Tab action.
     const order = await browser.execute(() => {
       const nav = document.querySelector("#app-navigation");
       const stops = [
         ...nav.querySelectorAll("a, button, input, [tabindex]"),
       ].filter((el) => el.tabIndex >= 0 && !el.disabled);
-      const units = nav.querySelector(".unit-switch input");
-      return stops
-        .slice(0, stops.indexOf(units) + 1)
-        .map((el) =>
-          el === units
-            ? "units"
-            : (el.getAttribute("href") ?? el.textContent.trim()),
-        );
+      return stops.map((el) =>
+        el.matches('input[role="switch"]')
+          ? el.getAttribute("aria-label")
+          : (el.getAttribute("href") ?? el.textContent.trim()),
+      );
     });
     const setup = await hostCall("app", "usbAccessStatus");
     assert.deepEqual(order, [
       "#/flight-logs",
       "#/firmware",
-      ...(setup && !setup.installed ? ["Enable CATS USB access"] : []),
+      ...(setup && !setup.installed ? ["Enable CATS USB Access"] : []),
       "#/manual",
-      "Community & support",
-      "units",
+      "Community & Support",
+      "Use Imperial Units",
+      "Dark Mode",
     ]);
   });
 
@@ -573,19 +571,19 @@ describe("Configurator desktop without a board", () => {
       );
       assert.equal(await $("button=Export CSV").isEnabled(), true);
 
-      const theme = (
-        await $(".theme-select .v-select__selection").getText()
-      ).trim();
-      const selectTheme = async (name) => {
-        await $('.theme-select input[role="combobox"]').click({ x: 0, y: 0 });
-        const menu = await $(".v-select__content");
-        await menu.waitForDisplayed();
-        await menu.$(`.v-list-item=${name}`).click();
-        await menu.waitForExist({ reverse: true });
+      const toggle = await $('.theme-switch input[role="switch"]');
+      const wasDark = await toggle.isSelected();
+      const setDarkMode = async (enabled) => {
+        if ((await toggle.isSelected()) !== enabled) {
+          await $(".theme-switch label").click();
+          await browser.waitUntil(
+            async () => (await toggle.isSelected()) === enabled,
+          );
+        }
       };
       try {
-        for (const name of ["Light", "Dark"]) {
-          await selectTheme(name);
+        for (const theme of ["light", "dark"]) {
+          await setDarkMode(theme === "dark");
           await browser.waitUntil(() =>
             browser.execute((mode) => {
               const chart =
@@ -600,7 +598,7 @@ describe("Configurator desktop without a board", () => {
                   (mode === "dark" ? "#111214" : "#ffffff") &&
                 chart.yaxis2?.title.text === "Velocity [m/s]"
               );
-            }, name.toLowerCase()),
+            }, theme),
           );
         }
         await $("button=Export HTML").click();
@@ -621,7 +619,7 @@ describe("Configurator desktop without a board", () => {
         assert.ok(!html.includes("/* VIEWER */"));
         assert.doesNotMatch(html, /<script\s+src=/);
       } finally {
-        await selectTheme(theme);
+        await setDarkMode(wasDark);
       }
 
       await dropFixture(invalidLog);

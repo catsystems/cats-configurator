@@ -47,7 +47,7 @@
         />
         <v-list-item
           v-if="usbSetupAvailable"
-          title="Enable CATS USB access"
+          title="Enable CATS USB Access"
           :disabled="firmwareBusy"
           :tabindex="firmwareBusy ? -1 : 0"
           @click="$emit('open-usb-access', $event.currentTarget)"
@@ -63,7 +63,7 @@
         min-height="40"
         prepend-icon="mdi-book-open-page-variant"
         prepend-gap="10"
-        title="User manual"
+        title="User Manual"
         :to="manual.link"
         :disabled="isItemDisabled(manual)"
         :tabindex="isItemDisabled(manual) ? -1 : 0"
@@ -78,7 +78,7 @@
         @click="communityOpen = !communityOpen"
       >
         <v-icon icon="mdi-forum-outline" size="20" />
-        Community &amp; support
+        Community &amp; Support
         <v-icon
           :icon="communityOpen ? 'mdi-chevron-up' : 'mdi-chevron-down'"
           size="20"
@@ -89,32 +89,29 @@
         <CommunityLinks v-if="communityOpen" class="ml-3" />
       </div>
     </div>
-    <UnitSwitch class="unit-switch mb-2" />
-    <v-select
-      v-model="themePreference"
-      :items="themeOptions"
-      :menu-props="{ offset: 16 }"
-      label="Color theme"
-      class="theme-select mx-4"
-      variant="outlined"
-      density="compact"
-      hide-details
-    >
-      <template #selection="{ item }">
-        <v-icon :icon="item.icon" size="small" class="mr-2" />
-        {{ item.title }}
-      </template>
-      <template #item="{ props, item }">
-        <v-list-item v-bind="props" :prepend-icon="item.icon" />
-      </template>
-    </v-select>
+    <div class="preferences mx-4 mt-auto">
+      <UnitSwitch />
+      <v-switch
+        v-model="themePreference"
+        class="theme-switch"
+        label="Dark Mode"
+        role="switch"
+        true-value="dark"
+        false-value="light"
+        true-icon="mdi-weather-night"
+        false-icon="mdi-weather-sunny"
+        color="primary"
+        hide-details
+        inset
+      />
+    </div>
   </v-navigation-drawer>
 </template>
 
 <script>
 import { mapState } from "pinia";
 import { useAppStore } from "@/store";
-import { themeOptions, themePreference } from "@/plugins/vuetify.js";
+import { themePreference } from "@/plugins/vuetify.js";
 import { getConfigs } from "@/services/configService";
 import { getEvents } from "@/services/eventService";
 import { getTimers } from "@/services/timerService";
@@ -139,7 +136,7 @@ export default {
   },
   emits: ["update:modelValue", "open-usb-access", "enter-page"],
   setup() {
-    return { themeOptions, themePreference };
+    return { themePreference };
   },
   data() {
     return {
@@ -249,7 +246,23 @@ export default {
   background: rgb(var(--v-theme-surface-light));
 }
 
-.unit-switch {
-  margin-top: auto;
+.preferences :deep(.v-switch__track) {
+  opacity: 0.72;
+}
+
+.preferences :deep(.v-selection-control--dirty .v-switch__track) {
+  background-color: rgb(var(--v-theme-primary));
+  opacity: 1;
+}
+
+.preferences :deep(.v-switch__thumb) {
+  background-color: rgb(var(--v-theme-surface));
+  color: rgb(var(--v-theme-on-surface));
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.38);
+}
+
+.preferences :deep(.v-selection-control--dirty .v-switch__thumb) {
+  background-color: rgb(var(--v-theme-on-primary));
+  color: rgb(var(--v-theme-primary));
 }
 </style>
