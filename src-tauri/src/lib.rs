@@ -8,6 +8,7 @@ mod macos_vega_disk;
 mod preflight;
 mod profile;
 mod protocol;
+mod rocksim;
 mod serial;
 mod usb_access;
 
@@ -1184,6 +1185,35 @@ async fn flight_log_export_csv(
 }
 
 #[tauri::command]
+async fn flight_log_export_rspro(
+    app: tauri::AppHandle,
+    session_id: String,
+    state: State<'_, AppState>,
+) -> Result<Value, HostError> {
+    let session = state.flight_logs.session(&session_id).await?;
+    let csv = rocksim::replay_csv(&session.flight_log)?;
+    let stem = std::path::Path::new(&session.name)
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy();
+    let Some(path) = selected_path(
+        &app,
+        "Export RockSim Pro replay",
+        "RockSim Pro GPS replay",
+        "csv",
+        Some(format!("{stem}.rspro.csv")),
+    )
+    .await?
+    else {
+        return Ok(Value::Null);
+    };
+    let path = state.flight_logs.assert_destination(&path).await?;
+    std::fs::write(&path, csv)
+        .map_err(|error| HostError::new("export_failed", error.to_string()))?;
+    Ok(json!(path.to_string_lossy()))
+}
+
+#[tauri::command]
 async fn flight_log_export_html(
     app: tauri::AppHandle,
     session_id: String,
@@ -1387,6 +1417,7 @@ pub fn run() {
                 flight_log_current,
                 flight_log_export_csv,
                 flight_log_export_html,
+                flight_log_export_rspro,
                 flight_log_discover_onboard,
                 flight_log_vega_attached,
                 flight_log_enable_mac_access,

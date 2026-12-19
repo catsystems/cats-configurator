@@ -52,6 +52,10 @@ describe("Tauri host bridge", () => {
       sessionId: "session-1",
       useImperialUnits: true,
     });
+    await window.cats.flightLog.exportRspro("session-1");
+    expect(native.invoke).toHaveBeenLastCalledWith("flight_log_export_rspro", {
+      sessionId: "session-1",
+    });
     expect(window.cats.updates).toBeUndefined();
     await window.cats.app.checkUpdate();
     expect(native.invoke).toHaveBeenLastCalledWith("app_check_update", {});
