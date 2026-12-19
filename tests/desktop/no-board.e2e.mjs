@@ -173,7 +173,20 @@ describe("Configurator desktop without a board", () => {
           timeoutMsg: "The synthetic log did not plot the expected 12 m sample",
         },
       );
-      assert.equal(await $("button=Export CSV").isEnabled(), true);
+      const exportButton = await current.$("button=Export");
+      await exportButton.click();
+      const menu = await $('[aria-label="Export flight log"]');
+      await menu.waitForDisplayed();
+      assert.deepEqual(
+        await menu.$$(".v-list-item").map((item) => item.getText()),
+        ["Export CSV", "Export HTML", "Export RSpro"],
+      );
+      await menu.$$(".v-list-item")[2].click();
+      await menu.waitForDisplayed({ reverse: true });
+      // The synthetic log lacks GNSS. The exporter should validate it directly.
+      const message = await $(".v-snackbar__content");
+      await message.waitForDisplayed();
+      assert.match(await message.getText(), /at least two valid GNSS fixes/);
 
       await dropFixture(invalidLog);
       const error = await $(".flight-log-error");

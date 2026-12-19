@@ -61,6 +61,20 @@ describe("renderer state components", () => {
     wrapper.unmount();
   });
 
+  it("exports an RSpro log with just the session ID", async () => {
+    const exportRspro = vi.fn().mockResolvedValue("flight.rspro.csv");
+    window.cats.flightLog = { exportRspro };
+    const context = {
+      session: { id: "flight-1" },
+      exportButtonLoading: false,
+      showSuccessSnackbar: vi.fn(),
+    };
+    await FlightLogWorkspace.methods.exportFlightLog.call(context, "rspro");
+    expect(exportRspro).toHaveBeenCalledExactlyOnceWith("flight-1");
+    expect(context.showSuccessSnackbar).toHaveBeenCalledOnce();
+    expect(context.exportButtonLoading).toBe(false);
+  });
+
   it("toggles the shared unit system through UnitSwitch", async () => {
     const wrapper = mount(UnitSwitch, {
       global: { plugins: [pinia, vuetify] },

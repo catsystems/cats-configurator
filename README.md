@@ -11,7 +11,7 @@ flight computers and inspecting `.cfl` flight logs. It uses a Vue/Vuetify
 renderer and a Rust/Tauri host for serial communication, configuration,
 profiles, preflight, local files, and CATS Flights handoff.
 
-The current version is `2.1.0`. Configurator checks for updates at startup and
+The current version is `2.1.1`. Configurator checks for updates at startup and
 offers to install signed updates and restart. Click the app version in the
 footer to check again. Connected devices are disconnected before installation.
 Debian and Arch packages are updated with the system package manager. Windows
@@ -24,6 +24,15 @@ Configurator and can be viewed or copied. Access through this fallback is
 read-only. Configurator reads the selected log directly from the drive.
 If a previous version of the helper is installed, choose **Upgrade Vega log
 access** and approve the upgrade once.
+
+## RockSim Pro replay
+
+In **Flight Logs**, open a Vega `.cfl` and choose **Export → Export RSpro**.
+The `.rspro.csv` uses the Featherweight GPS format and starts at midnight
+UTC on 1 January 2000. It interpolates positions between GNSS fixes and
+omits rocket orientation. The sea-level altitude column uses the pad
+elevation estimated from preflight pressure, falling back to zero when
+readings are insufficient. Height above the pad stays as recorded.
 
 ## Requirements
 

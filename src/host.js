@@ -97,6 +97,7 @@ window.cats = {
     exportCsv: (sessionId) => call("flight_log_export_csv", { sessionId }),
     exportHtml: (sessionId, useImperialUnits) =>
       call("flight_log_export_html", { sessionId, useImperialUnits }),
+    exportRspro: (sessionId) => call("flight_log_export_rspro", { sessionId }),
     discoverOnboard: () => call("flight_log_discover_onboard"),
     vegaAttached: () => call("flight_log_vega_attached"),
     enableMacAccess: () => call("flight_log_enable_mac_access"),

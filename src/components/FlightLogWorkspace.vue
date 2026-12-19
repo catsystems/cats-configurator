@@ -130,20 +130,33 @@
                 Open in Flights &nearr;
               </v-btn>
               <v-btn variant="outlined" @click="saveCurrent">Save a copy</v-btn>
-              <v-btn
-                variant="outlined"
-                :loading="exportButtonLoading"
-                @click="exportFlightLogCSVs"
-              >
-                Export CSV
-              </v-btn>
-              <v-btn
-                variant="outlined"
-                :loading="exportButtonLoading"
-                @click="exportFlightLogHtml"
-              >
-                Export HTML
-              </v-btn>
+              <v-menu location="bottom end">
+                <template #activator="{ props }">
+                  <v-btn
+                    v-bind="props"
+                    variant="outlined"
+                    append-icon="mdi-chevron-down"
+                    :loading="exportButtonLoading"
+                    :disabled="exportButtonLoading"
+                  >
+                    Export
+                  </v-btn>
+                </template>
+                <v-list density="compact" aria-label="Export flight log">
+                  <v-list-item
+                    title="Export CSV"
+                    @click="exportFlightLog('csv')"
+                  />
+                  <v-list-item
+                    title="Export HTML"
+                    @click="exportFlightLog('html')"
+                  />
+                  <v-list-item
+                    title="Export RSpro"
+                    @click="exportFlightLog('rspro')"
+                  />
+                </v-list>
+              </v-menu>
             </div>
           </div>
 
@@ -486,30 +499,24 @@ export default {
       await window.cats.app.openExternal(CATS_FLIGHTS_ANALYZE_URL);
       this.handoffDialog = false;
     },
-    async exportFlightLogCSVs() {
-      if (!this.session) return;
+    async exportFlightLog(format) {
+      if (!this.session || this.exportButtonLoading) return;
+      const { id } = this.session;
+      const { flightLog } = window.cats;
+      const actions = {
+        csv: () => flightLog.exportCsv(id),
+        html: () => flightLog.exportHtml(id, this.useImperialUnits),
+        rspro: () => flightLog.exportRspro(id),
+      };
+      const messages = {
+        csv: "Flight log CSVs exported!",
+        html: "Flight log HTML plots exported!",
+        rspro: "RockSim Pro replay exported!",
+      };
       this.exportButtonLoading = true;
       try {
-        const outputPath = await window.cats.flightLog.exportCsv(
-          this.session.id,
-        );
-        if (outputPath) this.showSuccessSnackbar("Flight log CSVs exported!");
-      } catch (error) {
-        this.showErrorSnackbar(error.message);
-      } finally {
-        this.exportButtonLoading = false;
-      }
-    },
-    async exportFlightLogHtml() {
-      if (!this.session) return;
-      this.exportButtonLoading = true;
-      try {
-        const outputPath = await window.cats.flightLog.exportHtml(
-          this.session.id,
-          this.useImperialUnits,
-        );
-        if (outputPath)
-          this.showSuccessSnackbar("Flight log HTML plots exported!");
+        const outputPath = await actions[format]();
+        if (outputPath) this.showSuccessSnackbar(messages[format]);
       } catch (error) {
         this.showErrorSnackbar(error.message);
       } finally {
