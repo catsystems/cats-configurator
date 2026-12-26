@@ -15,8 +15,14 @@
         <v-icon icon="mdi-open-in-new" size="14" />
       </a>
       <div class="support-email">
-        <v-icon icon="mdi-email-outline" size="18" />
-        <span ref="email">{{ email }}</span>
+        <a
+          :href="`mailto:${email}`"
+          :aria-label="`${email} (opens in mail app)`"
+          @click.prevent="open($event.currentTarget.href)"
+        >
+          <v-icon icon="mdi-email-outline" size="18" />
+          <span ref="email">{{ email }}</span>
+        </a>
         <v-btn
           icon="mdi-content-copy"
           variant="text"
@@ -54,7 +60,7 @@ export default {
         {
           label: "View on GitHub",
           icon: "mdi-github",
-          href: "https://github.com/catsystems/cats-configurator",
+          href: "https://github.com/catsystems",
         },
         {
           label: "Report an Issue",
@@ -113,13 +119,9 @@ export default {
   }
 }
 
-.community-links a,
 .support-email {
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 8px;
-  min-height: 40px;
 }
 
 .link-list .v-icon:first-child {
@@ -127,6 +129,11 @@ export default {
 }
 
 .community-links a {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  min-height: 40px;
   border-radius: 4px;
   color: rgb(var(--v-theme-on-surface));
   text-decoration: none;
@@ -149,7 +156,6 @@ export default {
 }
 
 .support-email span {
-  font-size: 13px;
   overflow-wrap: anywhere;
   user-select: all;
 }

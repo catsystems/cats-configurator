@@ -10,6 +10,7 @@ import Config from "@/views/Config.vue";
 import Home from "@/views/Home.vue";
 import AppBar from "@/components/AppBar.vue";
 import CommunityLinks from "@/components/CommunityLinks.vue";
+import LinkPreview from "@/components/LinkPreview.vue";
 import EditEventActionDialog from "@/components/EditEventActionDialog.vue";
 import AppFooter from "@/components/Footer.vue";
 import FlightLogWorkspace from "@/components/FlightLogWorkspace.vue";
@@ -122,6 +123,7 @@ describe("renderer state components", () => {
       "View on GitHub",
       "Report an Issue",
       "Contact Us",
+      "info@catsystems.io",
     ]);
     wrapper.unmount();
   });
@@ -155,7 +157,7 @@ describe("renderer state components", () => {
     expect(wrapper.find(".community-links").exists()).toBe(false);
     await toggle.trigger("click");
     expect(toggle.attributes("aria-expanded")).toBe("true");
-    expect(wrapper.findAll(".community-links a")).toHaveLength(5);
+    expect(wrapper.findAll(".community-links a")).toHaveLength(6);
     expect(wrapper.get('a[href="https://catsystems.io/contact"]').text()).toBe(
       "Contact Us",
     );
@@ -279,13 +281,50 @@ describe("renderer state components", () => {
     wrapper.unmount();
   });
 
+  it("previews support destinations on hover and keyboard focus without opening them", async () => {
+    const openExternal = vi.fn();
+    window.cats.app = { openExternal };
+    const wrapper = mount(
+      {
+        components: { CommunityLinks, LinkPreview },
+        template:
+          '<CommunityLinks /><a href="#/manual">Manual</a><LinkPreview />',
+      },
+      { attachTo: document.body, global: { plugins: [pinia, vuetify] } },
+    );
+    const preview = () => wrapper.find(".link-preview");
+    try {
+      expect(preview().exists()).toBe(false);
+      for (const link of wrapper.findAll(".community-links a")) {
+        await link.trigger("pointerenter");
+        expect(preview().text()).toBe(link.attributes("href"));
+        await link.get("svg").trigger("pointerleave");
+        expect(preview().text()).toBe(link.attributes("href"));
+        await link.trigger("pointerleave");
+        expect(preview().exists()).toBe(false);
+      }
+      const mail = wrapper.get(".support-email a");
+      mail.element.focus();
+      await nextTick();
+      expect(preview().text()).toBe("mailto:info@catsystems.io");
+      wrapper.get(".support-email button").element.focus();
+      await nextTick();
+      expect(preview().exists()).toBe(false);
+      await wrapper.get('a[href="#/manual"]').trigger("pointerenter");
+      expect(preview().exists()).toBe(false);
+      expect(openExternal).not.toHaveBeenCalled();
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it("opens community links through the host and reports browser errors", async () => {
     const openExternal = vi.fn().mockResolvedValue(undefined);
     window.cats.app = { openExternal };
     const wrapper = mount(CommunityLinks, {
       global: { plugins: [pinia, vuetify] },
     });
-    for (const link of wrapper.findAll("a")) {
+    for (const link of wrapper.findAll('a[target="_blank"]')) {
       expect(link.attributes("aria-label")).toBe(
         `${link.text()} (opens in browser)`,
       );
@@ -304,7 +343,7 @@ describe("renderer state components", () => {
     expect(openExternal.mock.calls.flat()).toEqual([
       "https://catsystems.io/flights",
       "https://discord.gg/r7ErmSNvsy",
-      "https://github.com/catsystems/cats-configurator",
+      "https://github.com/catsystems",
       "https://github.com/catsystems/cats-configurator/issues",
       "https://catsystems.io/contact",
     ]);
@@ -315,17 +354,35 @@ describe("renderer state components", () => {
     wrapper.unmount();
   });
 
-  it("lets offline users copy the support address without opening a browser", async () => {
+  it("opens the support address in the mail app and keeps copying separate", async () => {
+    const openExternal = vi.fn().mockResolvedValue(undefined);
+    window.cats.app = { openExternal };
     const wrapper = mount(CommunityLinks, {
       global: { plugins: [pinia, vuetify] },
     });
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("navigator", { clipboard: { writeText } });
     try {
-      expect(wrapper.text()).toContain("info@catsystems.io");
+      const link = wrapper.get(".support-email a");
+      expect(link.text()).toBe("info@catsystems.io");
+      expect(link.attributes("href")).toBe("mailto:info@catsystems.io");
+      expect(link.attributes("aria-label")).toBe(
+        "info@catsystems.io (opens in mail app)",
+      );
       await wrapper.get(".support-email button").trigger("click");
+      expect(openExternal).not.toHaveBeenCalled();
       expect(writeText).toHaveBeenCalledWith("info@catsystems.io");
       expect(useAppStore().snackbar.color).toBe("success");
+      const click = new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+      });
+      link.element.dispatchEvent(click);
+      expect(click.defaultPrevented).toBe(true);
+      expect(openExternal).toHaveBeenCalledExactlyOnceWith(
+        "mailto:info@catsystems.io",
+      );
+      expect(writeText).toHaveBeenCalledTimes(1);
     } finally {
       vi.unstubAllGlobals();
       wrapper.unmount();

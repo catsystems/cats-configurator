@@ -209,15 +209,38 @@ describe("Configurator desktop without a board", () => {
         [
           "https://catsystems.io/flights",
           "https://discord.gg/r7ErmSNvsy",
-          "https://github.com/catsystems/cats-configurator",
+          "https://github.com/catsystems",
           "https://github.com/catsystems/cats-configurator/issues",
           "https://catsystems.io/contact",
+          "mailto:info@catsystems.io",
         ],
       );
       assert.equal(
         await links.$(".support-email").getText(),
         "info@catsystems.io",
       );
+      // The embedded driver doesn't move the native pointer on every platform.
+      const github = await links.$('a[href="https://github.com/catsystems"]');
+      await browser.execute((link) => {
+        link.dispatchEvent(new PointerEvent("pointerenter"));
+      }, github);
+      const preview = await $(".link-preview");
+      await preview.waitForDisplayed();
+      assert.equal(await preview.getText(), await github.getAttribute("href"));
+      assert.ok(
+        await browser.execute((element) => {
+          const box = element.getBoundingClientRect();
+          return (
+            box.left === 0 &&
+            Math.abs(box.bottom - window.innerHeight) < 1 &&
+            getComputedStyle(element).pointerEvents === "none"
+          );
+        }, preview),
+      );
+      await browser.execute((link) => {
+        link.dispatchEvent(new PointerEvent("pointerleave"));
+      }, github);
+      await preview.waitForExist({ reverse: true });
     }
     await toggle.click();
     await $("#community-links a").waitForExist({ reverse: true });
