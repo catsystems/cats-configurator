@@ -209,9 +209,10 @@ describe("Configurator desktop without a board", () => {
         [
           "https://catsystems.io/flights",
           "https://discord.gg/r7ErmSNvsy",
-          "https://github.com/catsystems/cats-configurator",
+          "https://github.com/catsystems",
           "https://github.com/catsystems/cats-configurator/issues",
           "https://catsystems.io/contact",
+          "mailto:info@catsystems.io",
         ],
       );
       assert.equal(
