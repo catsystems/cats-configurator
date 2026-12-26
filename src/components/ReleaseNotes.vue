@@ -1,7 +1,13 @@
 <template>
   <!-- Raw HTML and images are disabled in the parser; links use the native host. -->
-  <!-- eslint-disable-next-line vue/no-v-html -->
-  <div class="release-notes" @click="openLink" v-html="rendered" />
+  <!-- eslint-disable vue/no-v-html -->
+  <div
+    class="release-notes"
+    :data-release-url="releaseUrl"
+    @click="openLink"
+    v-html="rendered"
+  />
+  <!-- eslint-enable vue/no-v-html -->
 </template>
 
 <script>

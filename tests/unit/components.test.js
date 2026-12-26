@@ -10,6 +10,7 @@ import Config from "@/views/Config.vue";
 import Home from "@/views/Home.vue";
 import AppBar from "@/components/AppBar.vue";
 import CommunityLinks from "@/components/CommunityLinks.vue";
+import LinkPreview from "@/components/LinkPreview.vue";
 import EditEventActionDialog from "@/components/EditEventActionDialog.vue";
 import AppFooter from "@/components/Footer.vue";
 import FlightLogWorkspace from "@/components/FlightLogWorkspace.vue";
@@ -278,6 +279,43 @@ describe("renderer state components", () => {
       expect(document.activeElement).toBe(wrapper.get(".open-manual").element),
     );
     wrapper.unmount();
+  });
+
+  it("previews support destinations on hover and keyboard focus without opening them", async () => {
+    const openExternal = vi.fn();
+    window.cats.app = { openExternal };
+    const wrapper = mount(
+      {
+        components: { CommunityLinks, LinkPreview },
+        template:
+          '<CommunityLinks /><a href="#/manual">Manual</a><LinkPreview />',
+      },
+      { attachTo: document.body, global: { plugins: [pinia, vuetify] } },
+    );
+    const preview = () => wrapper.find(".link-preview");
+    try {
+      expect(preview().exists()).toBe(false);
+      for (const link of wrapper.findAll(".community-links a")) {
+        await link.trigger("pointerenter");
+        expect(preview().text()).toBe(link.attributes("href"));
+        await link.get("svg").trigger("pointerleave");
+        expect(preview().text()).toBe(link.attributes("href"));
+        await link.trigger("pointerleave");
+        expect(preview().exists()).toBe(false);
+      }
+      const mail = wrapper.get(".support-email a");
+      mail.element.focus();
+      await nextTick();
+      expect(preview().text()).toBe("mailto:info@catsystems.io");
+      wrapper.get(".support-email button").element.focus();
+      await nextTick();
+      expect(preview().exists()).toBe(false);
+      await wrapper.get('a[href="#/manual"]').trigger("pointerenter");
+      expect(preview().exists()).toBe(false);
+      expect(openExternal).not.toHaveBeenCalled();
+    } finally {
+      wrapper.unmount();
+    }
   });
 
   it("opens community links through the host and reports browser errors", async () => {

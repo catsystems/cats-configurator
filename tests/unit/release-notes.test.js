@@ -1,6 +1,7 @@
 import { mount, flushPromises } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import ReleaseNotes from "@/components/ReleaseNotes.vue";
+import LinkPreview from "@/components/LinkPreview.vue";
 
 describe("release notes", () => {
   it("makes bare changelog URLs clickable through the native host", async () => {
@@ -50,6 +51,31 @@ describe("release notes", () => {
         .every((link) => !/^(javascript|data):/i.test(link.attributes("href"))),
     ).toBe(true);
     expect(wrapper.text()).toContain("<script>");
+  });
+
+  it("previews release-relative links without exposing credentials", async () => {
+    const preview = mount(LinkPreview, { attachTo: document.body });
+    const notes = mount(ReleaseNotes, {
+      attachTo: document.body,
+      props: {
+        notes:
+          "[Changes](/catsystems/cats-embedded/compare/a...b) [Private](https://user:pass@example.com)",
+        releaseUrl:
+          "https://github.com/catsystems/cats-embedded/releases/tag/2026.09",
+      },
+    });
+    try {
+      const [changes, privateLink] = notes.findAll("a");
+      await changes.trigger("pointerenter");
+      expect(preview.text()).toBe(
+        "https://github.com/catsystems/cats-embedded/compare/a...b",
+      );
+      await privateLink.trigger("pointerenter");
+      expect(preview.text()).toBe("");
+    } finally {
+      notes.unmount();
+      preview.unmount();
+    }
   });
 
   it("opens release-relative links through the native host and reports denied links", async () => {
