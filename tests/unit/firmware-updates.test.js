@@ -85,6 +85,86 @@ describe("firmware updates", () => {
     expect(wrapper.find("script").exists()).toBe(false);
     wrapper.unmount();
   });
+  it.each([true, false])(
+    "checks once when a GS is detected, present at entry = %s",
+    async (connected) => {
+      const store = useAppStore();
+      const ports = [{ vendorId: "239A", productId: "80AB" }];
+      const initial = {
+        ...snapshot(),
+        releasesChecked: false,
+        devices: [],
+        available: [],
+      };
+      window.cats.firmware.current.mockResolvedValue(initial);
+      window.cats.firmware.check.mockResolvedValue({
+        ...snapshot(),
+        stage: "succeeded",
+        revision: 2,
+      });
+      if (connected) store.setSerialPorts(ports);
+      const wrapper = await render();
+      const cardOrder = () =>
+        wrapper
+          .findAll("[data-target]")
+          .map((card) => card.attributes("data-target"));
+      const expected = ["vega", "ground-station", "telemetry"];
+      expect(cardOrder()).toEqual(expected);
+      if (!connected) expect(window.cats.firmware.check).not.toHaveBeenCalled();
+      store.setSerialPorts(ports);
+      await flushPromises();
+      store.setSerialPorts([...ports]);
+      await flushPromises();
+      expect(window.cats.firmware.check).toHaveBeenCalledOnce();
+      expect(window.cats.firmware.start).not.toHaveBeenCalled();
+      expect(cardOrder()).toEqual(expected);
+      const gs = wrapper.get('[data-target="ground-station"]');
+      expect(gs.find(".v-select").exists()).toBe(false);
+      expect(gs.text()).toContain("Ground Station (COM4)");
+      expect(gs.get(".firmware-action").text()).toBe("Update Ground Station");
+      wrapper.unmount();
+    },
+  );
+  it("checks again after connecting to an empty result, without polling for releases", async () => {
+    const empty = { ...snapshot(), stage: "succeeded", devices: [] };
+    window.cats.firmware.current.mockResolvedValue(empty);
+    window.cats.firmware.check.mockResolvedValue({ ...empty, revision: 1 });
+    const wrapper = await render();
+    const store = useAppStore();
+    const ports = [{ vendorId: "239A", productId: "80AB" }];
+    expect(window.cats.firmware.check).not.toHaveBeenCalled();
+    store.setSerialPorts(ports);
+    await flushPromises();
+    store.setSerialPorts([...ports]);
+    await flushPromises();
+    expect(window.cats.firmware.check).toHaveBeenCalledOnce();
+    expect(wrapper.vm.checkPending).toBe(false);
+    await wrapper.vm.check();
+    expect(window.cats.firmware.check).toHaveBeenCalledTimes(2);
+    expect(window.cats.firmware.start).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+  it.each([
+    "failed",
+    "review-needed",
+    "prepared",
+    "cancelled",
+    "checking",
+    "succeeded",
+  ])(
+    "preserves an existing %s operation when a GS is present",
+    async (stage) => {
+      useAppStore().setSerialPorts([{ vendorId: "239A", productId: "80AB" }]);
+      window.cats.firmware.current.mockResolvedValue({
+        ...snapshot(),
+        stage,
+        releasesChecked: false,
+      });
+      const wrapper = await render();
+      expect(window.cats.firmware.check).not.toHaveBeenCalled();
+      wrapper.unmount();
+    },
+  );
   it("shows a toast only after the background release check succeeds", async () => {
     const unchecked = {
       ...snapshot(),
@@ -103,6 +183,8 @@ describe("firmware updates", () => {
     });
     const wrapper = await render();
     expect(wrapper.text()).toContain("Not checked");
+    expect(wrapper.text()).toContain("Connect the Ground Station by USB");
+    expect(wrapper.text()).toContain("No Vega connection is needed");
     expect(wrapper.text()).not.toContain("No release found");
 
     await wrapper.vm.check();
@@ -283,13 +365,187 @@ describe("firmware updates", () => {
     wrapper.vm.confirm("ground-station");
     wrapper.vm.safetyConfirmed = true;
     expect(wrapper.vm.unknownVersion).toBe(false);
-    expect(wrapper.vm.confirmed).toBe(false);
-    wrapper.vm.reinstallConfirmed = true;
     expect(wrapper.vm.confirmed).toBe(true);
     await flushPromises();
-    expect(wrapper.findAll(".firmware-versions")[1].get("dd").text()).toBe(
+    expect(wrapper.get('[data-target="ground-station"] dd').text()).toBe(
       "1.2.2",
     );
+    expect(wrapper.text()).toContain("You can reinstall it if needed.");
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog.querySelectorAll(".v-checkbox")).toHaveLength(1);
+    expect(dialog.textContent).toContain("Reinstall 1.2.2");
+    expect(window.cats.firmware.start).not.toHaveBeenCalled();
+    dialog.querySelector(".v-card-actions button:last-child").click();
+    await flushPromises();
+    expect(window.cats.firmware.start).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        reinstallConfirmed: true,
+        unknownVersionConfirmed: false,
+      }),
+    );
+    wrapper.unmount();
+  });
+  it.each([
+    ["1.5.0", "1.4.0", true],
+    ["1.10.0-dev", "1.9.0", true],
+    ["1.4.0-rc.1", "1.4.0", false],
+    ["1.4.0+local", "1.4.0", false],
+    ["1.9.0", "1.10.0", false],
+    [null, "1.4.0", false],
+  ])(
+    "compares GS %s with %s in the confirmation",
+    async (installed, offered, older) => {
+      const state = snapshot();
+      state.devices[0].version = installed;
+      state.devices[0].versionSource = installed ? "version-json" : "unknown";
+      state.available[0].version = offered;
+      window.cats.firmware.current.mockResolvedValue(state);
+      const wrapper = await render();
+      wrapper.vm.confirm("ground-station");
+      await flushPromises();
+      const dialog = document.querySelector('[role="dialog"]');
+      expect(
+        [...dialog.querySelectorAll(".gs-version-change dd")].map(
+          (el) => el.textContent,
+        ),
+      ).toEqual([installed ?? "Unknown", offered]);
+      expect(dialog.textContent.includes("older version")).toBe(older);
+      expect(dialog.querySelectorAll(".v-checkbox")).toHaveLength(1);
+      if (older)
+        expect(dialog.textContent).toContain(`Downgrade to ${offered}`);
+      if (older)
+        expect(
+          wrapper.get('[data-target="ground-station"] .firmware-action').text(),
+        ).toBe(`Downgrade to ${offered}`);
+      if (installed === null)
+        expect(dialog.textContent).toContain("Install anyway");
+      expect(wrapper.vm.confirmed).toBe(false);
+      wrapper.unmount();
+    },
+  );
+  it("returns directly to the same GS confirmation when a new version needs review", async () => {
+    const wrapper = await render();
+    wrapper.vm.confirm("ground-station");
+    wrapper.vm.safetyConfirmed = true;
+    await wrapper.vm.start();
+    await flushPromises();
+    const state = snapshot();
+    state.devices[0].version = "1.5.0";
+    useAppStore().setFirmwareSnapshot({
+      ...state,
+      stage: "review-needed",
+      reviewDeviceId: "gs-1",
+      message: "The installed version information changed.",
+    });
+    await flushPromises();
+    expect(wrapper.vm.dialog).toBe(true);
+    expect(wrapper.vm.safetyConfirmed).toBe(true);
+    expect(wrapper.vm.submitLabel).toBe("Downgrade to 1.2.2");
+    expect(document.querySelector('[role="dialog"]').textContent).toContain(
+      "The installed version information changed.",
+    );
+    expect(window.cats.firmware.start).toHaveBeenCalledOnce();
+    wrapper.unmount();
+  });
+  it("reviews new GS version information instead of retrying missing approval", async () => {
+    const wrapper = await render();
+    const state = snapshot();
+    state.devices[0].version = state.available[0].version;
+    state.devices[0].versionSource = "version-json";
+    useAppStore().setFirmwareSnapshot({
+      ...state,
+      stage: "review-needed",
+      reviewDeviceId: "gs-1",
+      message: "Review the update before continuing.",
+    });
+    await flushPromises();
+    expect(wrapper.text()).not.toContain("Retry update");
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Review update")
+      .trigger("click");
+    expect(wrapper.vm.dialog).toBe(true);
+    expect(wrapper.vm.sameVersion).toBe(true);
+    expect(wrapper.vm.unknownVersion).toBe(false);
+    expect(wrapper.vm.confirmed).toBe(false);
+    wrapper.vm.safetyConfirmed = true;
+    expect(wrapper.vm.submitLabel).toBe("Reinstall 1.2.2");
+    await wrapper.vm.start();
+    expect(window.cats.firmware.start).toHaveBeenCalledWith(
+      expect.objectContaining({ deviceId: "gs-1", reinstallConfirmed: true }),
+    );
+    expect(window.cats.firmware.retry).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+  it("guides just the on-device restart and keeps cancellation available while waiting", async () => {
+    const wrapper = await render();
+    useAppStore().setFirmwareSnapshot({
+      ...snapshot(),
+      stage: "gs-restart-needed",
+      message: "Automatic restart is unavailable.",
+      busy: true,
+      cancellable: true,
+    });
+    await flushPromises();
+    expect(wrapper.text()).toContain(
+      "Settings → System → Update Firmware → Ground Station",
+    );
+    expect(wrapper.text()).toContain("automatically");
+    expect(wrapper.text()).not.toContain("Start Bootloader");
+    useAppStore().firmware.devices[0].version = null;
+    await flushPromises();
+    expect(wrapper.text()).toContain("Settings → General → Start Bootloader");
+    expect(wrapper.text()).not.toContain("let the device restart on its own");
+    expect(wrapper.vm.canUpdate("ground-station")).toBe(false);
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Cancel")
+      .trigger("click");
+    expect(window.cats.firmware.cancel).toHaveBeenCalledOnce();
+    wrapper.unmount();
+  });
+  it.each([
+    ["gs_usb_busy", "Ground Station is busy", true],
+    ["gs_usb_permission_denied", "USB access required", true],
+    ["gs_mount_timeout", "Update drive not found", false],
+    ["gs_drive_changed", "Update drive changed", false],
+    ["gs_image_too_large", "Firmware exceeds Ground Station capacity", false],
+  ])("shows an actionable GS failure for %s", async (code, title, retry) => {
+    const wrapper = await render();
+    useAppStore().setFirmwareSnapshot({
+      ...snapshot(),
+      stage: "failed",
+      failedStage: "awaiting-bootloader",
+      canRetry: retry,
+      error: { code, message: "USB test" },
+    });
+    await flushPromises();
+    expect(wrapper.text()).toContain(title);
+    expect(wrapper.text().includes("Retry update")).toBe(retry);
+    expect(wrapper.text()).not.toContain("Settings → System");
+    wrapper.unmount();
+  });
+  it("allows a GS already in recovery without another restart", async () => {
+    const state = snapshot();
+    Object.assign(state.devices[0], {
+      mode: "recovery",
+      version: null,
+      versionSource: "unknown",
+      label: "Ground Station recovery (/Volumes/SAOLA1RBOOT)",
+    });
+    window.cats.firmware.current.mockResolvedValue(state);
+    const wrapper = await render();
+    expect(wrapper.vm.canUpdate("ground-station")).toBe(true);
+    wrapper.vm.confirm("ground-station");
+    await flushPromises();
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog.textContent).toContain("SAOLA1RBOOT");
+    expect(dialog.textContent).toContain("The update drive is ready.");
+    expect(dialog.textContent).not.toContain("Configurator will restart");
+    expect(wrapper.vm.confirmed).toBe(false);
+    expect(wrapper.vm.submitLabel).toBe("Install anyway");
+    wrapper.vm.safetyConfirmed = true;
+    expect(wrapper.vm.confirmed).toBe(true);
     wrapper.unmount();
   });
   it("requires explicit safety and unknown-file-version confirmation", async () => {
@@ -299,8 +555,7 @@ describe("firmware updates", () => {
     await wrapper.vm.start();
     expect(window.cats.firmware.start).not.toHaveBeenCalled();
     wrapper.vm.safetyConfirmed = true;
-    expect(wrapper.vm.confirmed).toBe(false);
-    wrapper.vm.unknownConfirmed = true;
+    expect(wrapper.vm.submitLabel).toBe("Install anyway");
     await wrapper.vm.start();
     expect(window.cats.firmware.start).toHaveBeenCalledWith({
       deviceId: "gs-1",
@@ -318,9 +573,8 @@ describe("firmware updates", () => {
     const store = useAppStore();
     store.firmware.devices[0].version = "1.2.2+local";
     wrapper.vm.confirm("ground-station");
+    expect(wrapper.vm.submitLabel).toBe("Reinstall 1.2.2");
     wrapper.vm.safetyConfirmed = true;
-    expect(wrapper.vm.confirmed).toBe(false);
-    wrapper.vm.reinstallConfirmed = true;
     expect(wrapper.vm.confirmed).toBe(true);
     store.changedTab = "config";
     expect(wrapper.vm.confirmed).toBe(false);
@@ -345,6 +599,7 @@ describe("firmware updates", () => {
     });
     await flushPromises();
     expect(wrapper.vm.device("ground-station")).toBeUndefined();
+    expect(wrapper.text()).toContain("Connect only the Ground Station");
     expect(wrapper.text()).toContain("Copy interrupted");
     expect(wrapper.text()).toContain("Could not copy Ground Station firmware");
     expect(wrapper.text()).toContain("Retry update");

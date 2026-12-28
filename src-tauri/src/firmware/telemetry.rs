@@ -38,7 +38,7 @@ pub fn versions(text: &str) -> Option<Versions> {
     Some(result)
 }
 
-pub async fn drives() -> Result<Vec<Drive>, HostError> {
+pub async fn readable_drives() -> Result<Vec<Drive>, HostError> {
     Ok(volumes::mounted()
         .await?
         .into_iter()
@@ -50,9 +50,9 @@ pub async fn drives() -> Result<Vec<Drive>, HostError> {
 }
 
 pub async fn check_drive(drive: &Drive) -> Result<(), HostError> {
-    if !drives().await?.contains(drive) {
+    if !drive.volume.writable || !readable_drives().await?.contains(drive) {
         return Err(error(
-            "The selected Ground Station drive or its version metadata changed. Reconnect USB and check devices again.",
+            "The selected Ground Station drive is no longer writable or its version information changed. Reconnect USB and select Check for updates.",
         ));
     }
     Ok(())

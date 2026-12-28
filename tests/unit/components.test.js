@@ -94,6 +94,25 @@ describe("renderer state components", () => {
     wrapper.unmount();
   });
 
+  it("links a detected Ground Station directly to firmware from Home", async () => {
+    await router.push("/");
+    const wrapper = mount(Home, {
+      global: {
+        plugins: [pinia, vuetify, router],
+        stubs: { FlightLogWorkspace: true },
+      },
+    });
+    const store = useAppStore();
+    store.setSerialPorts([{ vendorId: "239A", productId: "80AB" }]);
+    await nextTick();
+    expect(wrapper.text()).toContain("Ground Station detected via USB");
+    expect(wrapper.get(".home-card a").attributes("href")).toBe("#/firmware");
+    store.setSerialPorts([]);
+    await nextTick();
+    expect(wrapper.text()).not.toContain("Ground Station detected");
+    wrapper.unmount();
+  });
+
   it("opens the manual and connection guide locally from Home", async () => {
     await router.push("/");
     const wrapper = mount(Home, {

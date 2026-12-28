@@ -1,7 +1,7 @@
 /* global before, describe, it */
 
 import assert from "node:assert/strict";
-import { $ } from "@wdio/globals";
+import { $, $$, browser } from "@wdio/globals";
 import {
   firmwareVersionToInstall,
   hostCall,
@@ -13,23 +13,33 @@ import {
 
 const groundStation = {
   target: "ground-station",
-  button: "Update Ground Station",
-  submit: "Start update",
   result: "succeeded",
 };
 const radios = {
   target: "telemetry",
-  button: "Copy radio firmware to USB",
-  submit: "Copy file",
   result: "prepared",
 };
 const radioMenu = "Settings → System → Update Firmware → Radio Receivers";
 const prepareVersion = process.env.CATS_DESKTOP_TEST_PREPARE_RADIO_VERSION;
 const recovery = process.env.CATS_DESKTOP_TEST_GS_RECOVERY === "1";
 
-async function discover() {
+async function discover(fromHome = false) {
   const before = await hostCall("firmware", "current");
-  await $("button=Check for updates").click();
+  if (fromHome) {
+    const link = await $('.home-card a[href="#/firmware"]');
+    await link.waitForDisplayed();
+    assert.match(await $("footer").getText(), /Ground Station detected/);
+    assert.doesNotMatch(
+      await $("body").getText(),
+      /Connect a Vega to use board tools/,
+    );
+    await link.click();
+    await browser.waitUntil(async () =>
+      (await browser.getUrl()).endsWith("#/firmware"),
+    );
+  } else {
+    await $("button=Check for updates").click();
+  }
   const snapshot = await waitForFirmwareResult(before.revision);
   assert.equal(
     snapshot.stage,
@@ -65,11 +75,12 @@ function checkApplicationMetadata(snapshot) {
 }
 
 async function checkConfirmation(snapshot, operation, requestedVersion) {
-  deviceFor(snapshot, operation.target);
+  const device = deviceFor(snapshot, operation.target);
   const version = snapshot.available.find(
     (asset) => asset.target === operation.target,
   )?.version;
-  const button = await $(`button=${operation.button}`);
+  const card = await $(`[data-target="${operation.target}"]`);
+  const button = await card.$(".firmware-action");
   if (requestedVersion) {
     assert.equal(
       version,
@@ -79,7 +90,7 @@ async function checkConfirmation(snapshot, operation, requestedVersion) {
   }
   if (!version) {
     assert.equal(await button.isEnabled(), false);
-    console.log(`SKIP ${operation.button} confirmation (no eligible release)`);
+    console.log(`SKIP ${operation.target} confirmation (no eligible release)`);
     return;
   }
   assert.equal(await button.isEnabled(), true);
@@ -88,8 +99,25 @@ async function checkConfirmation(snapshot, operation, requestedVersion) {
   await dialog.waitForDisplayed();
   const confirmation = await dialog.getText();
   assert.ok(confirmation.includes(version));
-  if (operation === radios) assert.ok(confirmation.includes(radioMenu));
-  const submit = await dialog.$(`button=${operation.submit}`);
+  const submit = await dialog.$(".v-card-actions button:last-child");
+  if (operation === radios) {
+    assert.ok(confirmation.includes(radioMenu));
+    assert.equal(await submit.getText(), "Copy file");
+  }
+  if (operation === groundStation) {
+    const fields = await dialog.$$(".gs-version-change dd");
+    assert.equal(await fields[0].getText(), device.version ?? "Unknown");
+    assert.equal(await fields[1].getText(), version);
+    assert.equal((await dialog.$$(".v-checkbox")).length, 1);
+    const label = await submit.getText();
+    if (!device.version) assert.equal(label, "Install anyway");
+    else if (device.version.split("+")[0] === version)
+      assert.equal(label, `Reinstall ${version}`);
+    else if (confirmation.includes("older version"))
+      assert.equal(label, `Downgrade to ${version}`);
+    else assert.equal(label, `Install ${version}`);
+    console.log(`GS confirmation has one safety checkbox and “${label}”`);
+  }
   assert.equal(await submit.isEnabled(), false);
   if (!requestedVersion) {
     await dialog.$("button=Back").click();
@@ -111,6 +139,15 @@ async function checkConfirmation(snapshot, operation, requestedVersion) {
     assert.equal(verified.version, requestedVersion);
     assert.equal(verified.versionSource, "version-json");
     assert.equal(verified.mode, "application");
+    assert.doesNotMatch(verified.label, /recovery/i);
+    checkApplicationMetadata(result);
+    if (!recovery) {
+      assert.notEqual(
+        deviceFor(result, radios.target).id,
+        deviceFor(snapshot, radios.target).id,
+        "The radio card must use the newly mounted drive",
+      );
+    }
     console.log(`Ground Station restarted and verified ${verified.version}`);
   } else {
     assert.match(result.message, /telemetry_firmware/);
@@ -124,8 +161,20 @@ describe("Configurator desktop with the test Ground Station", () => {
 
   it("identifies the Ground Station and reports eligible releases", async () => {
     await $("footer").waitForDisplayed();
-    await openPage("/firmware");
-    const snapshot = await discover();
+    if (recovery) await openPage("/firmware");
+    const snapshot = await discover(!recovery);
+    const cards = await $$(".firmware-page [data-target]");
+    const order = await cards.map((card) => card.getAttribute("data-target"));
+    assert.deepEqual(order, ["vega", groundStation.target, radios.target]);
+    console.log(`Firmware card order: ${order.join(", ")}`);
+    if (!recovery) {
+      assert.equal(await cards[1].$(".v-select").isExisting(), false);
+      assert.equal(
+        await $('[data-target="telemetry"] .v-select').isExisting(),
+        false,
+      );
+      console.log("GS detected on Home and checked automatically");
+    }
     if (recovery) {
       assert.equal(deviceFor(snapshot, groundStation.target).mode, "recovery");
       console.log("Found the selected Ground Station in TinyUF2 recovery");

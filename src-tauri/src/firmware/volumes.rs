@@ -1,5 +1,5 @@
-//! Only real mounted FAT USB volumes may be firmware destinations. In
-//! particular, a stale /media or /Volumes directory is not a recovery drive.
+//! Discover real mounted FAT USB volumes. Read-only mounts can report an
+//! installed version, but must never be firmware destinations.
 use crate::error::HostError;
 use std::path::PathBuf;
 
@@ -7,6 +7,7 @@ use std::path::PathBuf;
 pub struct Volume {
     pub root: PathBuf,
     pub identity: String,
+    pub writable: bool,
 }
 
 pub async fn mounted() -> Result<Vec<Volume>, HostError> {
@@ -52,6 +53,7 @@ fn platform_volumes() -> Result<Vec<Volume>, HostError> {
         let root = PathBuf::from(format!("{letter}:\\"));
         let wide: Vec<u16> = root.as_os_str().encode_wide().chain(Some(0)).collect();
         let mut serial = 0;
+        let mut flags = 0;
         let mut filesystem = [0u16; 32];
         // The API writes only to the supplied, correctly sized local buffers.
         let valid = unsafe {
@@ -62,7 +64,7 @@ fn platform_volumes() -> Result<Vec<Volume>, HostError> {
                     0,
                     &mut serial,
                     std::ptr::null_mut(),
-                    std::ptr::null_mut(),
+                    &mut flags,
                     filesystem.as_mut_ptr(),
                     filesystem.len() as u32,
                 ) != 0
@@ -72,7 +74,9 @@ fn platform_volumes() -> Result<Vec<Volume>, HostError> {
             .position(|c| *c == 0)
             .unwrap_or(filesystem.len());
         if valid && String::from_utf16_lossy(&filesystem[..end]).starts_with("FAT") {
+            const FILE_READ_ONLY_VOLUME: u32 = 0x0008_0000;
             result.push(Volume {
+                writable: flags & FILE_READ_ONLY_VOLUME == 0,
                 identity: format!("{letter}:{serial:08x}"),
                 root,
             });
@@ -116,14 +120,7 @@ fn linux_mount(line: &str) -> Option<(Volume, String)> {
     let (mount, filesystem) = line.split_once(" - ")?;
     let m: Vec<_> = mount.split_whitespace().collect();
     let f: Vec<_> = filesystem.split_whitespace().collect();
-    if m.len() < 6
-        || f.len() < 3
-        || f[0] != "vfat"
-        || m[3] != "/"
-        || !m[5].split(',').any(|o| o == "rw")
-        || !f[2].split(',').any(|o| o == "rw")
-        || !f[1].starts_with("/dev/")
-    {
+    if m.len() < 6 || f.len() < 3 || f[0] != "vfat" || m[3] != "/" || !f[1].starts_with("/dev/") {
         return None;
     }
     let (major, minor) = m[2].split_once(':')?;
@@ -139,6 +136,9 @@ fn linux_mount(line: &str) -> Option<(Volume, String)> {
         Volume {
             root,
             identity: format!("{}:{}", m[0], m[2]),
+            writable: [m[5], f[2]]
+                .iter()
+                .all(|options| options.split(',').any(|o| o == "rw")),
         },
         m[2].into(),
     ))
@@ -184,16 +184,16 @@ fn mac_volume(root: PathBuf, bytes: &[u8]) -> Option<Volume> {
         });
     if string("BusProtocol")? != "USB"
         || string("FilesystemType")? != "msdos"
-        || writable != Some(true)
-        || info
-            .get("ReadOnlyVolume")
-            .and_then(plist::Value::as_boolean)
-            == Some(true)
         || std::path::Path::new(string("MountPoint")?) != root
     {
         return None;
     }
     Some(Volume {
+        writable: writable == Some(true)
+            && info
+                .get("ReadOnlyVolume")
+                .and_then(plist::Value::as_boolean)
+                != Some(true),
         identity: format!(
             "{}:{}",
             string("DeviceIdentifier")?,
@@ -254,14 +254,20 @@ fn platform_volumes() -> Result<Vec<Volume>, HostError> {
 mod tests {
     use super::*;
     #[test]
-    fn linux_only_accepts_writable_fat_mount_roots_and_decodes_spaces() {
+    fn linux_checks_fat_mount_roots_writability_and_escaped_spaces() {
         let good = "123 40 8:17 / /media/user/CATS\\040GS rw,nosuid - vfat /dev/sdb1 rw";
         let (volume, number) = linux_mount(good).unwrap();
         assert_eq!(volume.root, PathBuf::from("/media/user/CATS GS"));
         assert_eq!(number, "8:17");
+        assert!(volume.writable);
+        for readonly in [
+            good.replace("rw,nosuid", "ro,nosuid"),
+            good.replace("sdb1 rw", "sdb1 ro"),
+        ] {
+            assert!(!linux_mount(&readonly).unwrap().0.writable);
+        }
         for bad in [
             good.replace("vfat", "ext4"),
-            good.replace("rw,nosuid", "ro,nosuid"),
             good.replace("/ /media", "/folder /media"),
             good.replace("/dev/sdb1", "tmpfs"),
             good.replace("\\040", "\\999"),
@@ -277,15 +283,24 @@ mod tests {
         );
     }
     #[test]
-    fn macos_rejects_regular_folders_internal_and_read_only_disks() {
+    fn macos_checks_usb_fat_mount_roots_and_writability() {
         let xml = r#"<?xml version="1.0"?><plist version="1.0"><dict><key>BusProtocol</key><string>USB</string><key>FilesystemType</key><string>msdos</string><key>Writable</key><true/><key>MountPoint</key><string>/Volumes/CATS</string><key>DeviceIdentifier</key><string>disk3s1</string></dict></plist>"#;
         let root = PathBuf::from("/Volumes/CATS");
-        assert!(mac_volume(root.clone(), xml.as_bytes()).is_some());
+        assert!(mac_volume(root.clone(), xml.as_bytes()).unwrap().writable);
+        for readonly in [
+            xml.replace("<true/>", "<false/>"),
+            xml.replace("</dict>", "<key>ReadOnlyVolume</key><true/></dict>"),
+            xml.replace("<key>Writable</key><true/>", ""),
+        ] {
+            assert!(
+                !mac_volume(root.clone(), readonly.as_bytes())
+                    .unwrap()
+                    .writable
+            );
+        }
         for invalid in [
             xml.replace("USB", "PCI-Express"),
             xml.replace("msdos", "apfs"),
-            xml.replace("<true/>", "<false/>"),
-            xml.replace("</dict>", "<key>ReadOnlyVolume</key><true/></dict>"),
         ] {
             assert!(mac_volume(root.clone(), invalid.as_bytes()).is_none());
         }

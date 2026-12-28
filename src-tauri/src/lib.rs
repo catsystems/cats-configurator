@@ -285,7 +285,14 @@ async fn app_install_update<R: tauri::Runtime>(
 fn serial_list() -> Result<Vec<SerialPortSummary>, HostError> {
     #[cfg(feature = "desktop-test")]
     match std::env::var("CATS_DESKTOP_TEST_MODE").as_deref() {
-        Ok("no-board" | "gs" | "vega-storage") => return Ok(Vec::new()),
+        Ok("no-board" | "vega-storage") => return Ok(Vec::new()),
+        Ok("gs") => {
+            // Exercise normal GS discovery without auto-connecting an unrelated Vega.
+            return Ok(SerialManager::list()?
+                .into_iter()
+                .filter(firmware::gs_port)
+                .collect());
+        }
         Ok("vega") if std::env::var("CATS_DESKTOP_TEST_WITH_GS").as_deref() != Ok("1") => {
             let selected = std::env::var("CATS_DESKTOP_TEST_VEGA_PORT").unwrap_or_default();
             let ports = SerialManager::list()?;

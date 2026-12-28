@@ -1,7 +1,10 @@
 <template>
   <v-footer app color="surface" theme="dark" class="app-footer">
     <div class="app-footer-content text-body-small">
-      <div>Status: {{ active ? "Connected" : "Disconnected" }}</div>
+      <div v-if="!active && groundStationDetected">
+        Ground Station detected via USB
+      </div>
+      <div v-else>Vega Status: {{ active ? "Connected" : "Disconnected" }}</div>
       <template v-if="active && version">
         <div v-for="item in version" :key="item">
           {{ item }}
@@ -29,6 +32,7 @@ export default {
           (line) => !line.startsWith("Bundled Telemetry Code version:"),
         ),
       active: "active",
+      groundStationDetected: "groundStationDetected",
     }),
   },
 };

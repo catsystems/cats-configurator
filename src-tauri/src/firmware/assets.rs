@@ -328,8 +328,24 @@ pub fn validate_uf2(bytes: &[u8]) -> Result<(), HostError> {
                 "UF2 contains duplicate, missing, overlapping, or out-of-range application blocks.",
             ));
         }
-        if index == 0 && block[32] != 0xe9 {
-            return Err(error("UF2 does not contain an ESP application image."));
+        if index == 0 {
+            // ESP-IDF stores the chip ID in the image header and esp_app_desc_t
+            // after the first segment header. The TinyUF2 self-updater has the
+            // same family, addresses and ESP header as an ordinary GS image.
+            let image = &block[32..32 + 256];
+            if image[0] != 0xe9
+                || image[12..14] != 2u16.to_le_bytes()
+                || word(image, 32) != 0xabcd_5432
+            {
+                return Err(error("UF2 does not contain an ESP32-S2 application image."));
+            }
+            // Arduino GS builds can legitimately leave the project name empty.
+            let project = image[80..112].split(|&byte| byte == 0).next().unwrap();
+            if project == b"update-tinyuf2" {
+                return Err(error(
+                    "This file updates TinyUF2 itself. Select Ground Station application firmware.",
+                ));
+            }
         }
         seen[index] = true;
     }
@@ -389,8 +405,10 @@ mod tests {
             ] {
                 b[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
             }
-            b[32] = 0xe9;
         }
+        bytes[32] = 0xe9;
+        bytes[32 + 12] = 2;
+        bytes[32 + 32..32 + 36].copy_from_slice(&0xabcd_5432u32.to_le_bytes());
         bytes
     }
     #[test]
@@ -479,6 +497,23 @@ mod tests {
         }
         assert!(validate_vega(&[0; 7]).is_err());
         assert!(validate_vega(&bin()[..255]).is_err());
+    }
+    #[test]
+    fn uf2_checks_the_esp_application_even_when_its_first_block_arrives_last() {
+        for offset in [0, 12, 13, 32] {
+            let mut bytes = uf2();
+            bytes[32 + offset] ^= 1;
+            assert!(validate_uf2(&bytes).is_err(), "ESP image offset {offset}");
+        }
+        let mut bytes = uf2();
+        bytes[32 + 80..32 + 94].copy_from_slice(b"update-tinyuf2");
+        let swapped = [&bytes[512..], &bytes[..512]].concat();
+        assert!(
+            validate_uf2(&swapped)
+                .unwrap_err()
+                .message
+                .contains("TinyUF2")
+        );
     }
     #[test]
     fn uf2_rejects_wrong_family_duplicates_addresses_flags_and_truncation() {

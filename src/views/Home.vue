@@ -5,13 +5,24 @@
         <v-card class="home-card">
           <v-card-title>Welcome to the CATS Configurator</v-card-title>
           <v-card-text>
-            <p>Connect your board and get started.</p>
-            <p class="mt-2">
-              Need help connecting?
-              <router-link to="/manual?section=loc-21">
-                Open the connection guide
-              </router-link>
-            </p>
+            <div
+              v-if="groundStationDetected"
+              class="d-flex flex-wrap align-center ga-4"
+            >
+              <span>Ground Station detected via USB</span>
+              <v-btn color="primary" to="/firmware"
+                >Open Firmware Updates</v-btn
+              >
+            </div>
+            <template v-else>
+              <p>Connect your board and get started.</p>
+              <p class="mt-2">
+                Need help connecting?
+                <router-link to="/manual?section=loc-21">
+                  Open the connection guide
+                </router-link>
+              </p>
+            </template>
           </v-card-text>
         </v-card>
       </v-col>
@@ -37,11 +48,14 @@
 </template>
 
 <script>
+import { mapState } from "pinia";
+import { useAppStore } from "@/store";
 import CommunityLinks from "@/components/CommunityLinks.vue";
 import FlightLogWorkspace from "@/components/FlightLogWorkspace.vue";
 
 export default {
   name: "Home",
+  computed: mapState(useAppStore, ["groundStationDetected"]),
   components: {
     CommunityLinks,
     FlightLogWorkspace,

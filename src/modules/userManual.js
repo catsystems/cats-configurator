@@ -71,11 +71,44 @@ function imageUrl(path, bytes) {
   return URL.createObjectURL(new Blob([bytes], { type }));
 }
 
+// Older editions predate the guided GS restart. Adapt only the obsolete
+// instructions in the displayed copy, leaving the downloaded edition intact.
+function showCurrentFirmwareSteps(article) {
+  for (const label of article.querySelectorAll("strong")) {
+    if (label.textContent === "Check devices & releases")
+      label.textContent = "Check for updates";
+  }
+  const menu = "Settings → System → Update Firmware → Ground Station";
+  const obsolete = [
+    `If automatic bootloader entry is unavailable, use ${menu} on the device. Then return to the Configurator, check devices again, and start or retry the update.`,
+    `If TinyUF2 does not start, select ${menu} on the device. Select Check for updates in the Configurator and retry.`,
+  ];
+  for (const paragraph of article.querySelectorAll("p")) {
+    const text = paragraph.textContent;
+    if (
+      text ===
+      "Open Firmware Updates, select Check for updates, and verify the Ground Station detected from its version.json information."
+    ) {
+      paragraph.textContent =
+        "Open Firmware Updates. Configurator checks for your Ground Station automatically. If it doesn’t appear, select Check for updates. Review the installed and available versions.";
+      continue;
+    }
+    const previous = obsolete.find((step) => text.startsWith(step));
+    if (!previous) continue;
+    paragraph.classList.add("notice");
+    paragraph.textContent = text.replace(
+      previous,
+      `If Configurator asks you to restart the Ground Station, choose ${menu} on the device. On older firmware, choose Settings → General → Start Bootloader. Leave USB connected. Configurator continues automatically. If the wait expires, select Check for updates again and choose the recovery drive.`,
+    );
+  }
+}
+
 async function render(edition) {
   const { article, edition: date, images } = parseManual(await source(edition));
   // Move the sanitized article out of the inert template before assigning
   // media sources. WebKit can reject audio loaded in the template document.
   document.adoptNode(article);
+  showCurrentFirmwareSteps(article);
   const urls = [];
   const release = () => urls.forEach((url) => URL.revokeObjectURL(url));
   try {

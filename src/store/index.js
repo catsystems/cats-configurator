@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
 import { CONFIG_SETTINGS } from "@/modules/settings.js";
+import { isGroundStationSerialPort } from "@/modules/vega-autodetect.js";
 
 export const useAppStore = defineStore("app", {
   state: () => ({
@@ -29,6 +30,8 @@ export const useAppStore = defineStore("app", {
   }),
   getters: {
     firmwareBusy: (state) => Boolean(state.firmware?.busy),
+    groundStationDetected: (state) =>
+      state.serialPorts.some(isGroundStationSerialPort),
     isEventsChanged(state) {
       return Object.values(state.events).some((event) => {
         const values = event.actions.flatMap((action) => [

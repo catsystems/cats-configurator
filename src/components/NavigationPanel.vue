@@ -13,7 +13,7 @@
     @update:model-value="$emit('update:modelValue', $event)"
   >
     <v-alert
-      v-if="!active"
+      v-if="!active && !groundStationDetected"
       density="compact"
       variant="tonal"
       type="info"
@@ -145,7 +145,12 @@ export default {
     };
   },
   computed: {
-    ...mapState(useAppStore, ["active", "changedTab", "firmwareBusy"]),
+    ...mapState(useAppStore, [
+      "active",
+      "groundStationDetected",
+      "changedTab",
+      "firmwareBusy",
+    ]),
   },
   methods: {
     isItemDisabled(item) {
