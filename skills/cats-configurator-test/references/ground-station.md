@@ -6,6 +6,12 @@ With the [desktop test build](desktop.md#native-webdriverio-suite), run `npm run
 
 Run `npm run test:desktop -- gs --install-version VERSION` to pin a requested application firmware version. Use `--prepare-radio-version VERSION` for receiver staging and pair it with `--install-version VERSION` to also test application firmware. Verify the device's post-install checks below, including the physical receiver installation after staging.
 
+To check the USB restart path without restarting the station, run
+`cargo test --locked --manifest-path src-tauri/Cargo.toml --lib gs_restart_preflight_read_only -- --ignored --nocapture`.
+The probe opens the runtime interface and reports whether a manual restart is needed. It sends no detach request. An interface opening successfully does not establish that a restart or installation will succeed.
+
+Disconnect other stations, including units already in recovery, and USB drives containing copies of GS metadata. The updater should block a mixed application and recovery selection. A failed refresh should clear the previous firmware offers. Both application and receiver confirmations require an eligible release for a passing desktop test.
+
 If the intended GS is already in TinyUF2 from its on-device recovery menu, append `--recovery` to the installation command and verify its recovery drive is mounted. The test checks the unique recovery target, the offered version, and fresh application and receiver metadata after restart.
 
 With a GS connected normally, choose **Open Firmware Updates** on Home. Verify that discovery starts automatically and a single GS needs no device selection. The cards stay in the same order before and after discovery, with **Vega**, **Ground Station**, then **Ground Station radios**. Use **Check for updates** for a refresh or when starting in recovery. Check the installed GS version and both receiver versions on **Ground Station radios**. Record any missing metadata. Verify the eligible official release and the single safety checkbox. The final button should identify a normal installation, reinstall, downgrade or installation with an unknown version. In discovery or dry-run mode, select **Back** without starting the installation.

@@ -130,7 +130,7 @@
             item-title="label"
             item-value="id"
             label="Device"
-            :disabled="busy"
+            :disabled="busy || ambiguousStation(target.id)"
             :no-data-text="
               snapshot?.releasesChecked
                 ? target.emptyDevices
@@ -492,10 +492,8 @@ export default {
       const stations = this.devices("ground-station");
       if (!stations.length)
         return "Connect the Ground Station by USB. No Vega connection is needed. If it doesn’t appear, select Check for updates.";
-      const station = this.device("ground-station");
-      if (!station && stations.every((item) => item.mode === stations[0].mode))
+      if (stations.length > 1)
         return "Connect only the Ground Station you want to update, then select Check for updates.";
-      if (!station) return "Select the Ground Station you want to update.";
       if (this.gsDowngrade)
         return "The installed version is newer than the available release.";
       if (this.gsReinstall)
@@ -610,9 +608,13 @@ export default {
       );
     },
     device(target) {
+      if (this.ambiguousStation(target)) return undefined;
       return this.devices(target).find(
         (device) => device.id === this.selected[target],
       );
+    },
+    ambiguousStation(target) {
+      return target === "ground-station" && this.devices(target).length > 1;
     },
     asset(target) {
       return this.snapshot?.available?.find((asset) => asset.target === target);

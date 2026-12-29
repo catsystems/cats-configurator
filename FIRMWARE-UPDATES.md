@@ -71,6 +71,18 @@ post-install verification apply equally to upgrades and downgrades.
   interface access failures before sending the request. A lost reply during
   restart still allows the update to continue once the application disappears
   and exactly one new, supported, writable TinyUF2 drive mounts.
+- Windows tries WinUSB first. If it identifies the station and its runtime
+  interface but the driver does not support that claim, Configurator tries
+  the same interface through libusb for stations using libusb-win32. It
+  rechecks the USB location, product, serial when available, and interface
+  before requesting a restart. This path uses the system's existing libusbK
+  support and does not install drivers. A busy interface or denied access
+  still stops the operation. If the driver cannot open the interface, start
+  recovery from the GS screen and select **Check for updates**.
+- Connect one station at a time. Before copying, Configurator rejects
+  competing recovery drives, running stations and already mounted GS version
+  files. A drive that was present before restart cannot become the destination
+  merely by becoming writable.
 - If the interface or driver cannot restart the GS automatically, Configurator
   waits up to two minutes for you to select **Settings → System → Update
   Firmware → Ground Station** on the device. Older firmware uses **Settings →

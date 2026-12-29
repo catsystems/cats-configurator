@@ -585,6 +585,34 @@ describe("firmware updates", () => {
     expect(wrapper.vm.canUpdate("ground-station")).toBe(false);
     wrapper.unmount();
   });
+  it.each(["application", "recovery"])(
+    "blocks a second GS in %s mode even with a previous selection",
+    async (mode) => {
+      const wrapper = await render();
+      const state = snapshot();
+      state.devices[0].mode = "application";
+      state.devices.push({
+        ...state.devices[0],
+        id: "gs-2",
+        mode,
+        notice: "Another Ground Station",
+      });
+      useAppStore().setFirmwareSnapshot(state);
+      await flushPromises();
+      const card = wrapper.get('[data-target="ground-station"]');
+      expect(card.text()).toContain("Connect only the Ground Station");
+      expect(card.get(".firmware-action").element.disabled).toBe(true);
+      for (const station of state.devices) {
+        wrapper.vm.selected["ground-station"] = station.id;
+        wrapper.vm.confirm("ground-station");
+        wrapper.vm.safetyConfirmed = true;
+        expect(wrapper.vm.confirmed).toBe(false);
+        await wrapper.vm.start();
+      }
+      expect(window.cats.firmware.start).not.toHaveBeenCalled();
+      wrapper.unmount();
+    },
+  );
   it("does not autoselect ambiguous devices and presents recovery failures", async () => {
     const wrapper = await render();
     const state = snapshot();

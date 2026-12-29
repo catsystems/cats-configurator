@@ -168,7 +168,16 @@ fn gs_identity_matches(
     }
 }
 
-async fn open_gs_runtime(port: &SerialPortSummary) -> Result<nusb::Interface, HostError> {
+#[cfg(windows)]
+mod windows_dfu;
+
+enum GsRuntime {
+    Native(nusb::Interface),
+    #[cfg(windows)]
+    Libusb(windows_dfu::Runtime),
+}
+
+async fn open_gs_runtime(port: &SerialPortSummary) -> Result<GsRuntime, HostError> {
     let mut devices = nusb::list_devices()
         .await
         .map_err(gs_usb_error)?
@@ -224,10 +233,19 @@ async fn open_gs_runtime(port: &SerialPortSummary) -> Result<nusb::Interface, Ho
             "Multiple Ground Station runtime DFU interfaces were found.",
         ));
     }
-    device
-        .claim_interface(number)
-        .await
-        .map_err(gs_driver_error)
+    match device.claim_interface(number).await {
+        Ok(interface) => Ok(GsRuntime::Native(interface)),
+        // Only fall back before a detach, on an explicitly unsupported driver.
+        // Never bypass an access error, busy interface or identity mismatch.
+        #[cfg(windows)]
+        Err(error) if error.kind() == nusb::ErrorKind::Unsupported => {
+            tokio::task::spawn_blocking(move || windows_dfu::open(&info, serial.as_deref(), number))
+                .await
+                .map_err(|e| HostError::new("gs_usb_unavailable", e.to_string()))?
+                .map(GsRuntime::Libusb)
+        }
+        Err(error) => Err(gs_driver_error(error)),
+    }
 }
 
 pub async fn enter_gs(port: &SerialPortSummary) -> Result<Option<TransferError>, HostError> {
@@ -241,6 +259,19 @@ pub async fn enter_gs(port: &SerialPortSummary) -> Result<Option<TransferError>,
                 tokio::time::sleep(Duration::from_millis(300)).await;
             }
             result => break result?,
+        }
+    };
+    #[cfg(not(windows))]
+    let GsRuntime::Native(interface) = interface;
+    #[cfg(windows)]
+    let interface = match interface {
+        GsRuntime::Native(interface) => interface,
+        GsRuntime::Libusb(runtime) => {
+            // Once submitted, even a failed reply must go through the normal
+            // USB transition checks, never a second restart request.
+            return Ok(tokio::task::spawn_blocking(move || runtime.detach())
+                .await
+                .unwrap_or(Some(TransferError::Fault)));
         }
     };
     let result = interface
@@ -262,7 +293,7 @@ pub async fn enter_gs(port: &SerialPortSummary) -> Result<Option<TransferError>,
 }
 
 pub fn gs_recovery_target(
-    before: &[RecoveryDrive],
+    before: &[volumes::Volume],
     drives: Vec<RecoveryDrive>,
     application_present: bool,
     detach_error: Option<TransferError>,
@@ -270,7 +301,7 @@ pub fn gs_recovery_target(
 ) -> Result<Option<RecoveryDrive>, HostError> {
     let mut new = drives
         .into_iter()
-        .filter(|d| !before.iter().any(|old| old.same_mount(&d.volume)));
+        .filter(|d| !before.iter().any(|old| d.same_mount(old)));
     let drive = new.next();
     if new.next().is_some() {
         return Err(HostError::new(
@@ -329,14 +360,44 @@ fn check_uf2_capacity(drive: &RecoveryDrive, file_bytes: usize) -> Result<(), Ho
     Ok(())
 }
 
-pub async fn copy_uf2(drive: &RecoveryDrive, bytes: Vec<u8>) -> Result<(), HostError> {
-    check_uf2_capacity(drive, bytes.len())?;
-    if !recovery_drives().await?.contains(drive) {
+fn validate_copy_target(
+    expected: &RecoveryDrive,
+    drives: &[RecoveryDrive],
+    application_present: bool,
+    metadata_present: bool,
+) -> Result<(), HostError> {
+    // GS units can share a serial number. An existing application port
+    // or version.json could otherwise satisfy the post-restart check.
+    if application_present || metadata_present || drives.len() > 1 {
+        return Err(HostError::new(
+            "firmware_ambiguous",
+            "Disconnect other Ground Stations and USB drives containing Ground Station metadata before updating.",
+        ));
+    }
+    if drives.first() != Some(expected) {
         return Err(HostError::new(
             "gs_drive_changed",
             "The selected recovery drive is no longer present.",
         ));
     }
+    Ok(())
+}
+
+async fn check_copy_target(drive: &RecoveryDrive) -> Result<(), HostError> {
+    let ports = super::gs_scan(async || crate::serial::SerialManager::list()).await?;
+    let metadata = super::gs_scan(telemetry::readable_drives).await?;
+    let drives = super::gs_scan(recovery_drives).await?;
+    validate_copy_target(
+        drive,
+        &drives,
+        ports.iter().any(gs_port),
+        !metadata.is_empty(),
+    )
+}
+
+pub async fn copy_uf2(drive: &RecoveryDrive, bytes: Vec<u8>) -> Result<(), HostError> {
+    check_uf2_capacity(drive, bytes.len())?;
+    check_copy_target(drive).await?;
     let destination = drive.volume.root.join("NEW.UF2");
     if std::fs::symlink_metadata(&destination)
         .is_ok_and(|m| !m.is_file() || m.file_type().is_symlink())
@@ -361,12 +422,13 @@ pub async fn copy_uf2(drive: &RecoveryDrive, bytes: Vec<u8>) -> Result<(), HostE
             ));
         }
     }
-    if !metadata.is_file() || !recovery_drives().await?.contains(drive) {
+    if !metadata.is_file() {
         return Err(HostError::new(
             "gs_drive_changed",
             "Recovery volume changed before writing.",
         ));
     }
+    check_copy_target(drive).await?;
     output.set_len(0).await.map_err(copy_error)?;
     // Tokio can report a buffered write before the OS completes it. Use an
     // unbuffered file on a blocking worker to keep write errors separate from sync.
@@ -462,7 +524,7 @@ mod tests {
         assert_ne!(old, updated); // A write would fail the identity recheck.
         assert!(
             gs_recovery_target(
-                std::slice::from_ref(&old),
+                std::slice::from_ref(&old.volume),
                 vec![updated.clone()],
                 false,
                 None,
@@ -478,10 +540,60 @@ mod tests {
     }
 
     #[test]
+    fn an_existing_mount_cannot_become_the_target_by_becoming_writable() {
+        let drive = recovery("E:");
+        let mut before = drive.volume.clone();
+        before.writable = false;
+        assert!(
+            gs_recovery_target(&[before], vec![drive], false, None, Duration::ZERO)
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_reused_drive_letter_with_new_mount_identity_is_eligible() {
+        let drive = recovery("E:");
+        let mut before = drive.volume.clone();
+        before.identity = "E:12345678".into();
+        assert_eq!(
+            gs_recovery_target(&[before], vec![drive.clone()], false, None, Duration::ZERO)
+                .unwrap(),
+            Some(drive)
+        );
+    }
+
+    #[test]
+    fn copying_requires_one_recovery_drive_and_no_preexisting_application_or_metadata() {
+        let drive = recovery("SAOLA1RBOOT");
+        let one = std::slice::from_ref(&drive);
+        validate_copy_target(&drive, one, false, false).unwrap();
+        for (port, metadata) in [(true, false), (false, true), (true, true)] {
+            let err = validate_copy_target(&drive, one, port, metadata).unwrap_err();
+            assert_eq!(err.code, "firmware_ambiguous");
+        }
+        let both = [drive.clone(), recovery("SAOLA1MBOOT")];
+        assert_eq!(
+            validate_copy_target(&drive, &both, false, false)
+                .unwrap_err()
+                .code,
+            "firmware_ambiguous"
+        );
+        for changed in [&both[1..], &both[..0]] {
+            assert_eq!(
+                validate_copy_target(&drive, changed, false, false)
+                    .unwrap_err()
+                    .code,
+                "gs_drive_changed"
+            );
+        }
+    }
+
+    #[test]
     fn a_lost_detach_reply_can_still_reach_one_new_recovery_drive() {
         let old = recovery("old");
         let new = recovery("new");
-        let before = std::slice::from_ref(&old);
+        let before = std::slice::from_ref(&old.volume);
         for reply in [
             None,
             Some(TransferError::Disconnected),
@@ -578,6 +690,32 @@ mod tests {
                 .map(|d| d.versions.ground_station);
             assert!(version.is_some(), "Mount the Ground Station USB drive");
             println!("GS version.json check {attempt}: {version:?}");
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "opens the single GS runtime interface without issuing a restart"]
+    async fn gs_restart_preflight_read_only() {
+        let ports: Vec<_> = crate::serial::SerialManager::list()
+            .unwrap()
+            .into_iter()
+            .filter(gs_port)
+            .collect();
+        assert_eq!(ports.len(), 1, "Connect one Ground Station");
+        // Only open the runtime interface. Never send DFU_DETACH in this probe.
+        match open_gs_runtime(&ports[0]).await {
+            Ok(GsRuntime::Native(interface)) => println!(
+                "Runtime DFU interface {} opened. No restart requested.",
+                interface.interface_number()
+            ),
+            #[cfg(windows)]
+            Ok(GsRuntime::Libusb(_)) => {
+                println!("Windows libusb runtime DFU interface opened. No restart requested.")
+            }
+            Err(e) if e.code == "gs_dfu_unsupported" => {
+                println!("On-device restart required: {}", e.message)
+            }
+            Err(e) => panic!("Cannot prepare the GS update: {} ({})", e.message, e.code),
         }
     }
 

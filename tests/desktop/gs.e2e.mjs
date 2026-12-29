@@ -74,6 +74,21 @@ function checkApplicationMetadata(snapshot) {
   );
 }
 
+function expectedGsAction(installed, offered) {
+  if (!installed) return "Install anyway";
+  const version = installed.split("+")[0];
+  if (version === offered) return `Reinstall ${offered}`;
+  // Compare numeric components independently of the UI and its warning.
+  // A prerelease with the same core version upgrades to the stable release.
+  const current = version.split("-")[0].split(".").map(BigInt);
+  const available = offered.split(".").map(BigInt);
+  for (const [i, part] of current.entries()) {
+    if (part > available[i]) return `Downgrade to ${offered}`;
+    if (part < available[i]) break;
+  }
+  return `Install ${offered}`;
+}
+
 async function checkConfirmation(snapshot, operation, requestedVersion) {
   const device = deviceFor(snapshot, operation.target);
   const version = snapshot.available.find(
@@ -88,11 +103,10 @@ async function checkConfirmation(snapshot, operation, requestedVersion) {
       "The offered firmware is not the requested version",
     );
   }
-  if (!version) {
-    assert.equal(await button.isEnabled(), false);
-    console.log(`SKIP ${operation.target} confirmation (no eligible release)`);
-    return;
-  }
+  assert.ok(
+    version,
+    `No eligible ${operation.target} release for confirmation`,
+  );
   assert.equal(await button.isEnabled(), true);
   await button.click();
   const dialog = await $("[role=dialog]");
@@ -110,12 +124,12 @@ async function checkConfirmation(snapshot, operation, requestedVersion) {
     assert.equal(await fields[1].getText(), version);
     assert.equal((await dialog.$$(".v-checkbox")).length, 1);
     const label = await submit.getText();
-    if (!device.version) assert.equal(label, "Install anyway");
-    else if (device.version.split("+")[0] === version)
-      assert.equal(label, `Reinstall ${version}`);
-    else if (confirmation.includes("older version"))
-      assert.equal(label, `Downgrade to ${version}`);
-    else assert.equal(label, `Install ${version}`);
+    const expected = expectedGsAction(device.version, version);
+    assert.equal(label, expected);
+    assert.equal(
+      confirmation.includes("older version"),
+      expected.startsWith("Downgrade"),
+    );
     console.log(`GS confirmation has one safety checkbox and “${label}”`);
   }
   assert.equal(await submit.isEnabled(), false);

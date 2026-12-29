@@ -167,7 +167,6 @@ struct Job {
     dfu: Option<Dfu>,
     vega_dfu_timed_out: bool,
     awaiting_reconnect: bool,
-    before_ports: Vec<SerialPortSummary>,
 }
 
 pub struct FirmwareManager {
@@ -328,8 +327,7 @@ impl FirmwareManager {
 
     pub fn check(self: &Arc<Self>) -> Result<Snapshot, HostError> {
         self.begin()?;
-        *self.job.lock().unwrap() = None;
-        self.stage("checking", "Checking for updates…", true);
+        self.begin_check();
         let manager = Arc::clone(self);
         tauri::async_runtime::spawn(async move {
             let result = tokio::select! {
@@ -339,6 +337,17 @@ impl FirmwareManager {
             manager.finish(result);
         });
         Ok(self.current())
+    }
+    fn begin_check(&self) {
+        *self.job.lock().unwrap() = None;
+        // Discovery may finish even if fetching releases fails. Never pair
+        // newly discovered devices with the previous check's offers.
+        {
+            let mut state = self.snapshot.lock().unwrap();
+            state.available.clear();
+            state.releases_checked = false;
+        }
+        self.stage("checking", "Checking for updates…", true);
     }
     async fn refresh(&self) -> Result<(), HostError> {
         self.check_cancelled()?;
@@ -524,7 +533,6 @@ impl FirmwareManager {
             dfu: None,
             vega_dfu_timed_out: false,
             awaiting_reconnect: false,
-            before_ports: Vec::new(),
         });
         self.spawn_update();
         Ok(self.current())
@@ -990,29 +998,25 @@ impl FirmwareManager {
     }
 
     async fn update_gs(&self, job: &mut Job, bytes: Vec<u8>) -> Result<(), HostError> {
-        let before_ports: Vec<_> = SerialManager::list()?
-            .into_iter()
-            .filter(hardware::gs_port)
-            .collect();
-        job.before_ports = before_ports.clone();
         let drive = if let Some(expected) = &job.device.drive {
-            let drives = hardware::recovery_drives().await?;
-            if drives.len() != 1 || &drives[0] != expected {
-                return Err(HostError::new(
-                    "gs_drive_changed",
-                    "The selected Ground Station recovery drive is missing or no longer unique.",
-                ));
-            }
+            // copy_uf2 rechecks the target for both direct recovery and retry.
             expected.clone()
         } else {
             let port = unique_port(job.device.port.as_ref().unwrap())?;
-            if before_ports.len() != 1 {
+            if SerialManager::list()?
+                .iter()
+                .filter(|p| hardware::gs_port(p))
+                .count()
+                != 1
+            {
                 return Err(HostError::new(
                     "firmware_ambiguous",
                     "Disconnect other Ground Stations before entering TinyUF2.",
                 ));
             }
-            let before = hardware::recovery_drives().await?;
+            // A pre-existing volume can become writable or finish loading
+            // INFO_UF2.TXT during the restart. It isn't a new recovery mount.
+            let mut before = gs_scan(volumes::mounted).await?;
             let result = match hardware::enter_gs(&port).await {
                 Ok(reply) => self.wait_for_gs_drive(&before, reply).await,
                 Err(error) => Err(error),
@@ -1020,8 +1024,9 @@ impl FirmwareManager {
             match result {
                 Err(error) if error.code == "gs_dfu_unsupported" => {
                     // No automatic reset was accepted. Keep the validated
-                    // image and the original drive baseline for on-device entry.
-                    self.wait_for_gs_restart(&port, &error.message).await?;
+                    // image and track mounts until the user restarts the GS.
+                    self.wait_for_gs_restart(&port, &error.message, &mut before)
+                        .await?;
                     self.wait_for_gs_drive(&before, None).await?
                 }
                 result => result?,
@@ -1041,11 +1046,15 @@ impl FirmwareManager {
         &self,
         port: &SerialPortSummary,
         reason: &str,
+        before: &mut Vec<volumes::Volume>,
     ) -> Result<(), HostError> {
         self.stage("gs-restart-needed", reason, true);
         let deadline = Instant::now() + Duration::from_secs(120);
         loop {
             self.check_cancelled()?;
+            // Sample mounts first. Once the GS has left, its own TinyUF2
+            // drive may already be mounted and must not enter the baseline.
+            let mounts = gs_scan(volumes::mounted).await?;
             let ports: Vec<_> = gs_scan(async || SerialManager::list())
                 .await?
                 .into_iter()
@@ -1059,6 +1068,11 @@ impl FirmwareManager {
                     "firmware_ambiguous",
                     "The selected Ground Station changed while waiting for the restart.",
                 ));
+            }
+            for mount in mounts {
+                if !before.contains(&mount) {
+                    before.push(mount);
+                }
             }
             if Instant::now() >= deadline {
                 return Err(HostError::new(
@@ -1075,7 +1089,7 @@ impl FirmwareManager {
 
     async fn wait_for_gs_drive(
         &self,
-        before: &[RecoveryDrive],
+        before: &[volumes::Volume],
         detach_error: Option<nusb::transfer::TransferError>,
     ) -> Result<RecoveryDrive, HostError> {
         let started = Instant::now();
@@ -1153,12 +1167,11 @@ impl FirmwareManager {
                 .await?
                 .into_iter()
                 .filter(hardware::gs_port)
-                .filter(|port| match &job.device.port {
-                    Some(original) => hardware::same_port(original, port),
-                    None => !job
-                        .before_ports
-                        .iter()
-                        .any(|old| hardware::same_port(old, port)),
+                .filter(|port| {
+                    job.device
+                        .port
+                        .as_ref()
+                        .is_none_or(|original| hardware::same_port(original, port))
                 })
                 .collect();
             let application_present = !ports.is_empty();
@@ -1517,7 +1530,6 @@ mod tests {
             dfu: None,
             vega_dfu_timed_out: false,
             awaiting_reconnect: false,
-            before_ports: Vec::new(),
         }
     }
     fn gs_manager() -> FirmwareManager {
@@ -1525,6 +1537,33 @@ mod tests {
         let manager = FirmwareManager::new(events.clone(), Arc::new(SerialManager::new(events)));
         *manager.job.lock().unwrap() = Some(recovery_job());
         manager
+    }
+
+    #[test]
+    fn a_failed_refresh_does_not_offer_previous_firmware_to_a_new_station() {
+        let manager = Arc::new(gs_manager());
+        {
+            let mut state = manager.snapshot.lock().unwrap();
+            state.available.push(recovery_job().asset);
+            state.releases_checked = true;
+        }
+        manager.begin().unwrap();
+        manager.begin_check();
+        manager
+            .snapshot
+            .lock()
+            .unwrap()
+            .devices
+            .push(recovery_job().device);
+        manager.finish(Err(HostError::new("firmware_network", "Offline")));
+        let state = manager.current();
+        assert_eq!(state.failed_stage.as_deref(), Some("checking"));
+        assert!(!state.releases_checked);
+        assert!(state.available.is_empty());
+        assert_eq!(
+            manager.start(request()).err().unwrap().code,
+            "firmware_asset"
+        );
     }
 
     #[test]
