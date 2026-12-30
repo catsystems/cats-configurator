@@ -20,7 +20,6 @@ use windows_sys::Win32::{
         MAX_DEVICE_ID_LEN,
     },
     Foundation::{ERROR_INVALID_PARAMETER, ERROR_PRIVILEGE_NOT_HELD},
-    Storage::FileSystem::FILE_READ_ATTRIBUTES,
     System::{
         IO::DeviceIoControl,
         Ioctl::{
@@ -206,18 +205,16 @@ fn release(instance: &OsStr) -> Result<Option<File>, HostError> {
     let Some(volume) = selected else {
         return if unreadable { Err(busy()) } else { Ok(None) };
     };
-    // FastFAT checks for an explicitly granted device right before it allows
-    // a lock. Request attributes only, with normal read/write sharing.
-    let file = OpenOptions::new()
-        .access_mode(FILE_READ_ATTRIBUTES)
-        .open(volume)
-        .map_err(|e| {
-            if e.kind() == io::ErrorKind::PermissionDenied {
-                access()
-            } else {
-                busy()
-            }
-        })?;
+    // On FastFAT an attributes-only handle can return ERROR_INVALID_FUNCTION
+    // for FSCTL_LOCK_VOLUME even when the drive is idle. Open for read access
+    // with normal sharing so the lock still detects outstanding file handles.
+    let file = File::open(volume).map_err(|e| {
+        if e.kind() == io::ErrorKind::PermissionDenied {
+            access()
+        } else {
+            busy()
+        }
+    })?;
     // Device numbers can be reused after unplug. Re-open the original PnP
     // interface after acquiring the candidate volume handle.
     if device_number(&file).ok() != Some(expected) || query_device(&path).ok() != Some(expected) {
