@@ -416,8 +416,6 @@ function eventDescription({ event, action, argument }) {
 }
 
 function addEvents(log, range, colors, shapes, data) {
-  const y = data[0]?.y.find(Number.isFinite);
-  if (y === undefined) return;
   // Combine simultaneous actions into one hover target. A later action for
   // the same event still gets its own marker at its actual timestamp.
   const events = new Map();
@@ -442,18 +440,25 @@ function addEvents(log, range, colors, shapes, data) {
     }
     events.get(row.ts).push(eventDescription(row));
   }
-  if (events.size) {
+  // Lines use paper coordinates. Only the invisible hover points need a
+  // sample, which may be on the secondary axis when zoomed into a gap.
+  if (!events.size) return;
+  for (const trace of data) {
+    const y = trace.y.find(Number.isFinite);
+    if (y === undefined) continue;
     data.push({
       name: "Events",
       type: "scatter",
       mode: "markers",
       showlegend: false,
       x: [...events.keys()],
+      yaxis: trace.yaxis,
       y: Array(events.size).fill(y),
       marker: { opacity: 0 },
       text: [...events.values()].map((lines) => lines.join("<br>")),
       hovertemplate: "%{text}<br>%{x:.3f} s<extra></extra>",
     });
+    break;
   }
 }
 

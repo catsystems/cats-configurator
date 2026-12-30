@@ -5,51 +5,64 @@
     aria-hidden="true"
     dir="ltr"
   >
-    {{ hovered || focused }}
+    {{ (hovered || focused).url }}
   </div>
 </template>
 
 <script setup>
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { onBeforeUnmount, onMounted, shallowRef, watchEffect } from "vue";
 
-const hovered = ref("");
-const focused = ref("");
+const hovered = shallowRef(null);
+const focused = shallowRef(null);
 const listeners = new AbortController();
+
+// Removing a page or closing a panel can detach a link without pointerleave.
+// Only observe the document while there is a preview to clear.
+watchEffect((onCleanup) => {
+  if (!hovered.value && !focused.value) return;
+  const observer = new MutationObserver(() => {
+    for (const source of [hovered, focused]) {
+      if (source.value && !source.value.link.isConnected) source.value = null;
+    }
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  onCleanup(() => observer.disconnect());
+});
 
 function destination(link) {
   const href = link.dataset.externalUrl ?? link.getAttribute("href");
   const base = link.closest("[data-release-url]")?.dataset.releaseUrl;
-  if (!href || (!base && href.startsWith("#"))) return "";
+  if (!href || (!base && href.startsWith("#"))) return null;
   try {
     const url = new URL(href, base || undefined);
-    if (url.username || url.password) return "";
+    if (url.username || url.password) return null;
     if (
       url.protocol === "https:" ||
       (url.protocol === "mailto:" && base === undefined)
     )
-      return url.href;
+      return { link, url: url.href };
   } catch {
     // Ignore malformed or relative links without an external base.
   }
-  return "";
+  return null;
 }
 
 function onPointer({ target, type, pointerType }) {
   if (!(target instanceof HTMLAnchorElement) || pointerType === "touch") return;
-  hovered.value = type === "pointerenter" ? destination(target) : "";
+  hovered.value = type === "pointerenter" ? destination(target) : null;
 }
 
 function onFocus({ target, type }) {
   focused.value =
     type === "focusin" && target.matches("a:focus-visible")
       ? destination(target)
-      : "";
-  if (focused.value) hovered.value = "";
+      : null;
+  if (focused.value) hovered.value = null;
 }
 
 function clear() {
-  hovered.value = "";
-  focused.value = "";
+  hovered.value = null;
+  focused.value = null;
 }
 
 onMounted(() => {

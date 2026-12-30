@@ -184,6 +184,47 @@ describe("flight plot model", () => {
     });
   });
 
+  it("keeps event lines and uses the available axis for hover when zooming into gaps", () => {
+    const partial = {
+      firstTs: 0,
+      lastTs: 10,
+      flightInfo: Array.from({ length: 11 }, (_, ts) => ({
+        ts,
+        height: ts > 1 && ts < 9 ? null : ts * 10,
+        velocity: 40 - ts,
+      })),
+      eventInfo: [{ ts: 5, event: 3 }],
+    };
+    for (const [signalIds, axis] of [
+      [altitude.signalIds, "y2"],
+      [[...altitude.signalIds].reverse(), "y"],
+      [["estimated-altitude"], null],
+    ]) {
+      const { data, layout } = buildUserPlot(
+        partial,
+        { ...altitude, signalIds },
+        "metric",
+        "light",
+        [4, 6],
+      );
+      expect(layout.shapes).toContainEqual(
+        expect.objectContaining({ type: "line", x0: 5, x1: 5 }),
+      );
+      const events = data.find((trace) => trace.name === "Events");
+      if (axis) {
+        expect(Plotly.validate(data, layout)).toBeUndefined();
+        expect(events).toMatchObject({
+          x: [5],
+          y: [37],
+          yaxis: axis,
+          text: ["Burnout"],
+        });
+      } else {
+        expect(events).toBeUndefined();
+      }
+    }
+  });
+
   it("keeps every action and time, including unknown event IDs", () => {
     const { data, layout } = buildUserPlot(log, altitude);
     expect(
