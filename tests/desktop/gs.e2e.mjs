@@ -184,6 +184,50 @@ describe("Configurator desktop with the test Ground Station", () => {
   before(selectMainWindow);
   let discovered;
 
+  if (!recovery) {
+    it("uses the same primary colors for linked and regular Home buttons in both themes", async () => {
+      await $('.home-card a[href="#/firmware"]').waitForDisplayed();
+      const toggle = await $('.theme-switch input[role="switch"]');
+      const wasDark = await toggle.isSelected();
+      const setDark = async (dark) => {
+        if ((await toggle.isSelected()) !== dark) {
+          await $(".theme-switch label").click();
+        }
+        await $(
+          `.v-application.v-theme--${dark ? "dark" : "light"}`,
+        ).waitForExist();
+      };
+      try {
+        for (const theme of ["light", "dark"]) {
+          await setDark(theme === "dark");
+          const [firmware, flightLog] = await browser.execute(async () => {
+            const buttons = [
+              document.querySelector('.home-card a[href="#/firmware"]'),
+              document.querySelector(".flight-log-card button.bg-primary"),
+            ];
+            // Vuetify transitions the colors after it switches the theme class.
+            await Promise.allSettled(
+              buttons.flatMap((button) =>
+                button.getAnimations().map((a) => a.finished),
+              ),
+            );
+            return buttons.map((button) => {
+              const style = getComputedStyle(button);
+              return [style.color, style.backgroundColor];
+            });
+          });
+          console.log(
+            `${theme} Home buttons: firmware ${firmware}, flight log ${flightLog}`,
+          );
+          assert.deepEqual(firmware, flightLog, theme);
+          assert.notEqual(firmware[0], firmware[1]);
+        }
+      } finally {
+        await setDark(wasDark);
+      }
+    });
+  }
+
   it("identifies the Ground Station and reports eligible releases", async () => {
     await $("footer").waitForDisplayed();
     if (recovery) await openPage("/firmware");
