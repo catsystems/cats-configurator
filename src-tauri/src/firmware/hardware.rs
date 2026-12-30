@@ -175,9 +175,12 @@ enum GsRuntime {
     Native(nusb::Interface),
     #[cfg(windows)]
     Libusb(windows_dfu::Runtime),
+    OnDevice(HostError),
 }
 
-async fn open_gs_runtime(port: &SerialPortSummary) -> Result<GsRuntime, HostError> {
+async fn open_gs_runtime(
+    port: &SerialPortSummary,
+) -> Result<(nusb::DeviceInfo, GsRuntime), HostError> {
     let mut devices = nusb::list_devices()
         .await
         .map_err(gs_usb_error)?
@@ -213,6 +216,19 @@ async fn open_gs_runtime(port: &SerialPortSummary) -> Result<GsRuntime, HostErro
             "The USB device could not be matched to the selected Ground Station.",
         ));
     }
+    // Keep the exact USB parent for storage matching, even when this
+    // station requires the user to initiate the restart on its screen.
+    let runtime = match claim_gs_interface(info.clone(), serial).await {
+        Err(e) if e.code == "gs_dfu_unsupported" => GsRuntime::OnDevice(e),
+        other => other?,
+    };
+    Ok((info, runtime))
+}
+
+async fn claim_gs_interface(
+    info: nusb::DeviceInfo,
+    _serial: Option<String>,
+) -> Result<GsRuntime, HostError> {
     let device = info.open().await.map_err(gs_driver_error)?;
     let config = device
         .active_configuration()
@@ -239,48 +255,66 @@ async fn open_gs_runtime(port: &SerialPortSummary) -> Result<GsRuntime, HostErro
         // Never bypass an access error, busy interface or identity mismatch.
         #[cfg(windows)]
         Err(error) if error.kind() == nusb::ErrorKind::Unsupported => {
-            tokio::task::spawn_blocking(move || windows_dfu::open(&info, serial.as_deref(), number))
-                .await
-                .map_err(|e| HostError::new("gs_usb_unavailable", e.to_string()))?
-                .map(GsRuntime::Libusb)
+            tokio::task::spawn_blocking(move || {
+                windows_dfu::open(&info, _serial.as_deref(), number)
+            })
+            .await
+            .map_err(|e| HostError::new("gs_usb_unavailable", e.to_string()))?
+            .map(GsRuntime::Libusb)
         }
         Err(error) => Err(gs_driver_error(error)),
     }
 }
 
-pub async fn enter_gs(port: &SerialPortSummary) -> Result<Option<TransferError>, HostError> {
+pub struct GsRestart {
+    pub reply: Result<Option<TransferError>, HostError>,
+    // Keep the lock until the USB transition finishes, including when
+    // waiting for an on-device restart. Closing early allows a remount.
+    #[cfg(windows)]
+    _volume: Option<std::fs::File>,
+}
+
+pub async fn enter_gs(port: &SerialPortSummary) -> Result<GsRestart, HostError> {
     // Retry transient enumeration/claim failures only. Never send a second
     // detach when the first may already have reset the device.
     let mut retries = 4;
-    let interface = loop {
+    let (_device, runtime) = loop {
         match open_gs_runtime(port).await {
             Err(e) if retries > 0 && matches!(e.code, "gs_usb_unavailable" | "gs_usb_busy") => {
                 retries -= 1;
                 tokio::time::sleep(Duration::from_millis(300)).await;
             }
-            result => break result,
+            result => break result?,
         }
     };
-    // Keep the claimed interface across the unmount. A failed USB claim
-    // leaves storage alone unless we're about to request an on-device restart.
+    // A failed unmount must never become a manual restart prompt.
     #[cfg(target_os = "linux")]
-    if interface.is_ok() || matches!(&interface, Err(e) if e.code == "gs_dfu_unsupported") {
-        volumes::unmount_gs(&port.path).await?;
-    }
-    let interface = interface?;
-    #[cfg(not(windows))]
-    let GsRuntime::Native(interface) = interface;
+    volumes::unmount_gs(&port.path).await?;
+    #[cfg(target_os = "macos")]
+    volumes::unmount_gs(_device.registry_entry_id()).await?;
     #[cfg(windows)]
-    let interface = match interface {
-        GsRuntime::Native(interface) => interface,
+    let volume = volumes::unmount_gs(_device.instance_id().to_owned()).await?;
+
+    let reply = match runtime {
+        GsRuntime::OnDevice(error) => Err(error),
+        GsRuntime::Native(interface) => Ok(detach_gs(interface).await),
+        #[cfg(windows)]
         GsRuntime::Libusb(runtime) => {
             // Once submitted, even a failed reply must go through the normal
             // USB transition checks, never a second restart request.
-            return Ok(tokio::task::spawn_blocking(move || runtime.detach())
+            Ok(tokio::task::spawn_blocking(move || runtime.detach())
                 .await
-                .unwrap_or(Some(TransferError::Fault)));
+                .unwrap_or(Some(TransferError::Fault)))
         }
     };
+    Ok(GsRestart {
+        reply,
+        #[cfg(windows)]
+        _volume: volume,
+    })
+}
+
+async fn detach_gs(interface: nusb::Interface) -> Option<TransferError> {
     let result = interface
         .control_out(
             ControlOut {
@@ -296,7 +330,7 @@ pub async fn enter_gs(port: &SerialPortSummary) -> Result<Option<TransferError>,
         .await;
     // ESP restart can race the status packet. Preserve the USB error for
     // diagnostics if the application stays connected, then observe the bus.
-    Ok(result.err())
+    result.err()
 }
 
 pub fn gs_recovery_target(
@@ -711,15 +745,15 @@ mod tests {
         assert_eq!(ports.len(), 1, "Connect one Ground Station");
         // Only open the runtime interface. Never send DFU_DETACH in this probe.
         match open_gs_runtime(&ports[0]).await {
-            Ok(GsRuntime::Native(interface)) => println!(
+            Ok((_, GsRuntime::Native(interface))) => println!(
                 "Runtime DFU interface {} opened. No restart requested.",
                 interface.interface_number()
             ),
             #[cfg(windows)]
-            Ok(GsRuntime::Libusb(_)) => {
+            Ok((_, GsRuntime::Libusb(_))) => {
                 println!("Windows libusb runtime DFU interface opened. No restart requested.")
             }
-            Err(e) if e.code == "gs_dfu_unsupported" => {
+            Ok((_, GsRuntime::OnDevice(e))) => {
                 println!("On-device restart required: {}", e.message)
             }
             Err(e) => panic!("Cannot prepare the GS update: {} ({})", e.message, e.code),

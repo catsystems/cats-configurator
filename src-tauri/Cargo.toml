@@ -61,7 +61,14 @@ tokio = { version = "1", features = ["process"] }
 
 [target.'cfg(windows)'.dependencies]
 rusb = { version = "0.9.4", features = ["vendored"] }
-windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Console"] }
+windows-sys = { version = "0.101", features = [
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
+] }
 
 [dev-dependencies]
 plist = "1"

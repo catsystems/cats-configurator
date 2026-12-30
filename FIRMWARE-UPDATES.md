@@ -72,12 +72,19 @@ post-install verification apply equally to upgrades and downgrades.
   interface access failures before sending the request. A lost reply during
   restart still allows the update to continue once the application disappears
   and exactly one new, supported, writable TinyUF2 drive mounts.
-- On Linux, Configurator asks UDisks2 to unmount the writable GS data drive
-  before restart. It matches the drive and serial port to the same physical
-  USB device. If the drive is busy, close its files and select **Retry update**.
-  If automatic unmount is unavailable, unmount just the GS drive in your file
-  manager, keep USB connected and retry. Configurator never forces an unmount
-  or repairs a customer's filesystem.
+- Before restart, Configurator releases the writable GS data volume on the
+  selected USB device. Keep USB connected. If the drive is busy, close its
+  files and select **Retry update**. A missing or read-only data volume
+  requires no unmount. Configurator never forces an unmount or repairs the
+  filesystem.
+  - Linux matches the serial and block devices in sysfs and asks UDisks2
+    for a normal unmount.
+  - macOS checks the disk's IOKit ancestry against the selected USB device
+    and unmounts just that volume with diskutil.
+  - Windows matches the disk under the selected USB device to its drive
+    letter, locks the volume to flush writes and exclude open files, then
+    dismounts it. The lock stays held through the restart. This applies to
+    both Windows USB drivers.
 - Windows tries WinUSB first. If it identifies the station and its runtime
   interface but the driver does not support that claim, Configurator tries
   the same interface through libusb for stations using libusb-win32. It

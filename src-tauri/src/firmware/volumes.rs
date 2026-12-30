@@ -7,6 +7,14 @@ use std::path::PathBuf;
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::unmount_gs;
+#[cfg(any(target_os = "macos", test))]
+mod macos;
+#[cfg(target_os = "macos")]
+pub use macos::unmount_gs;
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::unmount_gs;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Volume {

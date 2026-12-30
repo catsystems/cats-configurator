@@ -1021,7 +1021,8 @@ impl FirmwareManager {
             // A pre-existing volume can become writable or finish loading
             // INFO_UF2.TXT during the restart. It isn't a new recovery mount.
             let mut before = gs_scan(volumes::mounted).await?;
-            let result = match hardware::enter_gs(&port).await {
+            let restart = hardware::enter_gs(&port).await?;
+            let result = match restart.reply {
                 Ok(reply) => self.wait_for_gs_drive(&before, reply).await,
                 Err(error) => Err(error),
             };
