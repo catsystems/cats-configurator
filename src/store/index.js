@@ -62,6 +62,21 @@ export const useAppStore = defineStore("app", {
       if (snapshot?.revision < this.firmware?.revision) return;
       if (scannedConnection !== undefined)
         this.scannedGsConnection = scannedConnection;
+      // Port polling pauses during installation. Use the port that passed
+      // verification once, so a USB rename doesn't trigger another check.
+      if (
+        snapshot?.stage === "succeeded" &&
+        snapshot.revision > (this.firmware?.revision ?? -1) &&
+        isGroundStationSerialPort(snapshot.verifiedGsPort)
+      ) {
+        this.setSerialPorts([
+          ...this.serialPorts.filter(
+            (port) => !isGroundStationSerialPort(port),
+          ),
+          snapshot.verifiedGsPort,
+        ]);
+        this.scannedGsConnection = this.gsConnection;
+      }
       this.firmware = snapshot;
     },
     setSerialPorts(ports) {

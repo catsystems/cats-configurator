@@ -169,6 +169,52 @@ describe("firmware updates", () => {
     return state;
   }
 
+  it.each(["application", "recovery"])(
+    "keeps verified success when a GS returns on a new port from %s",
+    async (mode) => {
+      const store = useAppStore();
+      const other = { path: "/dev/ttyACM1" };
+      const original = station("/dev/ttyACM0", "one");
+      const returned = station("/dev/ttyACM2", "one");
+      const initial = connectedStation(original.path, "1.3.3", 1);
+      initial.devices[0].mode = mode;
+      store.setSerialPorts(mode === "recovery" ? [other] : [original, other]);
+      window.cats.firmware.current.mockResolvedValue(initial);
+      const wrapper = await render();
+      try {
+        store.setFirmwareSnapshot({
+          ...initial,
+          revision: 2,
+          stage: "reconnecting",
+          busy: true,
+        });
+        await flushPromises();
+        const verified = connectedStation(returned.path, "1.4.0", 3);
+        verified.devices[0].id = initial.devices[0].id;
+        verified.verifiedGsPort = returned;
+        verified.message = "Firmware 1.4.0 installed and verified.";
+        store.setFirmwareSnapshot(verified);
+        await flushPromises();
+        expect(store.serialPorts).toContainEqual(other);
+        store.setSerialPorts([other, returned]);
+        await flushPromises();
+        expect(window.cats.firmware.check).not.toHaveBeenCalled();
+        expect(wrapper.text()).toContain(verified.message);
+        expect(wrapper.vm.canUpdate("telemetry")).toBe(true);
+
+        // Replaying current() after a real unplug must not restore the GS.
+        store.setSerialPorts([other]);
+        store.setFirmwareSnapshot(verified);
+        expect(store.groundStationDetected).toBe(false);
+        expect(wrapper.vm.canUpdate("ground-station")).toBe(false);
+        store.setSerialPorts([other, station(returned.path, "two")]);
+        await flushPromises();
+        expect(window.cats.firmware.check).toHaveBeenCalledOnce();
+      } finally {
+        wrapper.unmount();
+      }
+    },
+  );
   it.each(["unplug", "same port", "new port"])(
     "retires both GS actions and rescans once on replacement (%s)",
     async (change) => {

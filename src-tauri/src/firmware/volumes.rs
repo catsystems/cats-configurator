@@ -3,11 +3,39 @@
 use crate::error::HostError;
 use std::path::PathBuf;
 
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::unmount_gs;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Volume {
     pub root: PathBuf,
     pub identity: String,
     pub writable: bool,
+}
+
+impl Volume {
+    // For USB transitions only. Rechecking a write target still compares the
+    // full Volume, including its UUID and writability.
+    pub fn same_mount(&self, other: &Self) -> bool {
+        if self.root != other.root {
+            return false;
+        }
+        // diskutil may not report a FAT volume UUID on every scan. A missing
+        // UUID alone cannot establish that a disk left or a new one arrived.
+        #[cfg(any(target_os = "macos", test))]
+        if let (Some((disk, uuid)), Some((other_disk, other_uuid))) = (
+            self.identity.split_once(':'),
+            other.identity.split_once(':'),
+        ) && disk.starts_with("disk")
+            && disk == other_disk
+            && (uuid.is_empty() || other_uuid.is_empty())
+        {
+            return true;
+        }
+        self.identity == other.identity
+    }
 }
 
 pub async fn mounted() -> Result<Vec<Volume>, HostError> {
@@ -146,27 +174,13 @@ fn linux_mount(line: &str) -> Option<(Volume, String)> {
 
 #[cfg(target_os = "linux")]
 fn platform_volumes() -> Result<Vec<Volume>, HostError> {
-    let mounts =
-        std::fs::read_to_string("/proc/self/mountinfo").map_err(|e| error(e.to_string()))?;
-    let mut result = Vec::new();
-    for (mut volume, number) in mounts.lines().filter_map(linux_mount) {
-        let Ok(device) = std::fs::canonicalize(format!("/sys/dev/block/{number}")) else {
-            continue;
-        };
-        let Some(usb) = device
-            .ancestors()
-            .find(|path| path.join("idVendor").is_file() && path.join("idProduct").is_file())
-        else {
-            continue;
-        };
-        if std::fs::symlink_metadata(&volume.root)
-            .is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
-        {
-            volume.identity.push_str(&format!(":{}", usb.display()));
-            result.push(volume);
-        }
-    }
-    Ok(result)
+    // Only expose real, accessible roots for discovery. A mounted drive
+    // owned by another session still needs to block an unsafe USB reset.
+    Ok(linux::mounts()?
+        .into_iter()
+        .map(|m| m.volume)
+        .filter(|v| std::fs::symlink_metadata(&v.root).is_ok_and(|m| m.is_dir()))
+        .collect())
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -174,14 +188,13 @@ fn mac_volume(root: PathBuf, bytes: &[u8]) -> Option<Volume> {
     let value = plist::Value::from_reader_xml(bytes).ok()?;
     let info = value.as_dictionary()?;
     let string = |key: &str| info.get(key)?.as_string();
-    let writable = info
-        .get("Writable")
-        .and_then(plist::Value::as_boolean)
-        .or_else(|| {
-            info.get("ReadOnlyVolume")
-                .and_then(plist::Value::as_boolean)
-                .map(|b| !b)
-        });
+    let flag = |key: &str| info.get(key)?.as_boolean();
+    // Require positive evidence and let any explicit read-only flag win.
+    let writable = [
+        flag("Writable"),
+        flag("WritableVolume"),
+        flag("ReadOnlyVolume").map(|read_only| !read_only),
+    ];
     if string("BusProtocol")? != "USB"
         || string("FilesystemType")? != "msdos"
         || std::path::Path::new(string("MountPoint")?) != root
@@ -189,14 +202,13 @@ fn mac_volume(root: PathBuf, bytes: &[u8]) -> Option<Volume> {
         return None;
     }
     Some(Volume {
-        writable: writable == Some(true)
-            && info
-                .get("ReadOnlyVolume")
-                .and_then(plist::Value::as_boolean)
-                != Some(true),
+        writable: writable.contains(&Some(true))
+            && !writable.contains(&Some(false))
+            && flag("ReadOnlyMedia") != Some(true)
+            && flag("WritableMedia") != Some(false),
         identity: format!(
             "{}:{}",
-            string("DeviceIdentifier")?,
+            string("DeviceIdentifier").filter(|id| !id.is_empty())?,
             string("VolumeUUID").unwrap_or("")
         ),
         root,
@@ -282,18 +294,42 @@ mod tests {
                 .identity
         );
     }
+    fn mac_xml(fields: &str) -> String {
+        format!(
+            r#"<?xml version="1.0"?><plist version="1.0"><dict>
+            <key>BusProtocol</key><string>USB</string>
+            <key>FilesystemType</key><string>msdos</string>
+            <key>MountPoint</key><string>/Volumes/CATS</string>
+            <key>DeviceIdentifier</key><string>disk3s1</string>
+            {fields}</dict></plist>"#
+        )
+    }
+
     #[test]
     fn macos_checks_usb_fat_mount_roots_and_writability() {
-        let xml = r#"<?xml version="1.0"?><plist version="1.0"><dict><key>BusProtocol</key><string>USB</string><key>FilesystemType</key><string>msdos</string><key>Writable</key><true/><key>MountPoint</key><string>/Volumes/CATS</string><key>DeviceIdentifier</key><string>disk3s1</string></dict></plist>"#;
+        let xml = mac_xml("<key>Writable</key><true/>");
         let root = PathBuf::from("/Volumes/CATS");
-        assert!(mac_volume(root.clone(), xml.as_bytes()).unwrap().writable);
-        for readonly in [
-            xml.replace("<true/>", "<false/>"),
-            xml.replace("</dict>", "<key>ReadOnlyVolume</key><true/></dict>"),
-            xml.replace("<key>Writable</key><true/>", ""),
+        for flags in [
+            "<key>Writable</key><true/>",
+            "<key>WritableVolume</key><true/>",
+            "<key>ReadOnlyVolume</key><false/>",
         ] {
             assert!(
-                !mac_volume(root.clone(), readonly.as_bytes())
+                mac_volume(root.clone(), mac_xml(flags).as_bytes())
+                    .unwrap()
+                    .writable
+            );
+        }
+        for flags in [
+            "",
+            "<key>Writable</key><false/>",
+            "<key>Writable</key><true/><key>ReadOnlyVolume</key><true/>",
+            "<key>Writable</key><true/><key>WritableVolume</key><false/>",
+            "<key>WritableVolume</key><true/><key>ReadOnlyMedia</key><true/>",
+            "<key>WritableMedia</key><false/><key>ReadOnlyVolume</key><false/>",
+        ] {
+            assert!(
+                !mac_volume(root.clone(), mac_xml(flags).as_bytes())
                     .unwrap()
                     .writable
             );
@@ -301,9 +337,27 @@ mod tests {
         for invalid in [
             xml.replace("USB", "PCI-Express"),
             xml.replace("msdos", "apfs"),
+            xml.replace("disk3s1", ""),
+            xml.replace("DeviceIdentifier", "Other"),
         ] {
             assert!(mac_volume(root.clone(), invalid.as_bytes()).is_none());
         }
         assert!(mac_volume(root.join("folder"), xml.as_bytes()).is_none());
+    }
+
+    #[test]
+    fn macos_optional_uuid_is_not_a_usb_transition() {
+        let parse = |data: &str| mac_volume("/Volumes/CATS".into(), data.as_bytes()).unwrap();
+        let before = parse(&mac_xml("<key>Writable</key><false/>"));
+        let xml = mac_xml("<key>Writable</key><true/><key>VolumeUUID</key><string>ABC</string>");
+        let after = parse(&xml);
+        assert!(before.same_mount(&after));
+        assert!(after.same_mount(&before));
+        assert_ne!(after, parse(&mac_xml("<key>Writable</key><true/>")));
+        assert!(!after.same_mount(&parse(&xml.replace("ABC", "DEF"))));
+        assert!(!before.same_mount(&parse(&xml.replace("disk3s1", "disk4s1"))));
+        let mut recovery = after;
+        recovery.root = "/Volumes/SAOLA1RBOOT".into();
+        assert!(!before.same_mount(&recovery));
     }
 }

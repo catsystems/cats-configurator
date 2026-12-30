@@ -72,6 +72,12 @@ post-install verification apply equally to upgrades and downgrades.
   interface access failures before sending the request. A lost reply during
   restart still allows the update to continue once the application disappears
   and exactly one new, supported, writable TinyUF2 drive mounts.
+- On Linux, Configurator asks UDisks2 to unmount the writable GS data drive
+  before restart. It matches the drive and serial port to the same physical
+  USB device. If the drive is busy, close its files and select **Retry update**.
+  If automatic unmount is unavailable, unmount just the GS drive in your file
+  manager, keep USB connected and retry. Configurator never forces an unmount
+  or repairs a customer's filesystem.
 - Windows tries WinUSB first. If it identifies the station and its runtime
   interface but the driver does not support that claim, Configurator tries
   the same interface through libusb for stations using libusb-win32. It
@@ -143,7 +149,10 @@ It rejects the separate `update-tinyuf2` application even if renamed.
 Factory images and bootloader upgrades are outside this workflow.
 
 The bootloader [counts distinct UF2 blocks in memory](https://github.com/adafruit/tinyuf2/blob/8542b474ffa19c0dd66a8ccc99b1d6b8caff8d12/src/msc.c#L128-L181)
-and can restart as soon as they arrive. If a copy is interrupted and the
+and can restart as soon as they arrive. Linux may log FAT errors for the
+temporary Saola drive when it disappears during final sync. The updater
+checks the running version on the returning GS data drive before reporting
+success. If a copy is interrupted and the
 same drive remains connected, **Retry update** sends the same validated
 image. Avoid mixing images during one recovery session. After the complete
 image was submitted, **Check version again** only repeats verification.

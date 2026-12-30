@@ -20,7 +20,7 @@ impl RecoveryDrive {
     // A read-only remount or an unreadable INFO_UF2.TXT during reset does
     // not establish a disconnect. Use the OS mount identity for that.
     pub fn same_mount(&self, volume: &volumes::Volume) -> bool {
-        self.volume.root == volume.root && self.volume.identity == volume.identity
+        self.volume.same_mount(volume)
     }
 }
 
@@ -258,9 +258,16 @@ pub async fn enter_gs(port: &SerialPortSummary) -> Result<Option<TransferError>,
                 retries -= 1;
                 tokio::time::sleep(Duration::from_millis(300)).await;
             }
-            result => break result?,
+            result => break result,
         }
     };
+    // Keep the claimed interface across the unmount. A failed USB claim
+    // leaves storage alone unless we're about to request an on-device restart.
+    #[cfg(target_os = "linux")]
+    if interface.is_ok() || matches!(&interface, Err(e) if e.code == "gs_dfu_unsupported") {
+        volumes::unmount_gs(&port.path).await?;
+    }
+    let interface = interface?;
     #[cfg(not(windows))]
     let GsRuntime::Native(interface) = interface;
     #[cfg(windows)]

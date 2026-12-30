@@ -115,6 +115,8 @@ pub struct Snapshot {
     pub can_retry: bool,
     pub retry_connection_only: bool,
     pub review_device_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verified_gs_port: Option<SerialPortSummary>,
     pub devices: Vec<Device>,
     pub available: Vec<Asset>,
     pub releases_checked: bool,
@@ -135,6 +137,7 @@ impl Default for Snapshot {
             can_retry: false,
             retry_connection_only: false,
             review_device_id: None,
+            verified_gs_port: None,
             devices: Vec::new(),
             available: Vec::new(),
             releases_checked: false,
@@ -230,6 +233,7 @@ impl FirmwareManager {
             state.can_retry = false;
             state.retry_connection_only = false;
             state.review_device_id = None;
+            state.verified_gs_port = None;
         }
         Ok(())
     }
@@ -1227,6 +1231,7 @@ impl FirmwareManager {
     fn complete_device(&self, job: &Job, gs_drive: Option<telemetry::Drive>) {
         let mut state = self.snapshot.lock().unwrap();
         if let Some(drive) = gs_drive {
+            state.verified_gs_port = job.device.port.clone();
             // USB remounts change the volume identity. Retire the old radio
             // destination and use the same fresh metadata that verified the GS.
             state.devices.retain(|d| d.target != Target::Telemetry);
@@ -1568,9 +1573,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn gs_waits_for_reconnect_and_known_metadata_without_delaying_ready_or_legacy_units() {
-        let port = SerialPortSummary {
+    fn gs_application_port() -> SerialPortSummary {
+        SerialPortSummary {
             path: "COM7".into(),
             vendor_id: Some("239A".into()),
             product_id: Some("80AB".into()),
@@ -1578,7 +1582,12 @@ mod tests {
             location_id: None,
             manufacturer: None,
             friendly_name: Some("CATS Ground Station".into()),
-        };
+        }
+    }
+
+    #[test]
+    fn gs_waits_for_reconnect_and_known_metadata_without_delaying_ready_or_legacy_units() {
+        let port = gs_application_port();
         let mut job = recovery_job();
         job.device.port = Some(port.clone());
         let one = std::slice::from_ref(&port);
@@ -1739,13 +1748,20 @@ mod tests {
         old.volume.identity = "old".into();
         manager.snapshot.lock().unwrap().devices =
             vec![job.device.clone(), Device::radio_destination(old).unwrap()];
+        job.device.port = Some(gs_application_port());
         job.device.set_gs_version(Some(&drive));
         manager.complete_device(&job, Some(drive.clone()));
-        let devices = manager.current().devices;
+        manager.finish(Ok(()));
+        let state = manager.current();
+        let snapshot = serde_json::to_value(&state).unwrap();
+        assert_eq!(snapshot["verifiedGsPort"]["path"], "COM7");
+        let devices = state.devices;
         assert_eq!(devices.len(), 1);
         assert_eq!(devices[0].version.as_deref(), Some("1.1.0"));
         assert_eq!(devices[0].version_source, "version-json");
         assert!(telemetry::check_drive(&drive).await.is_err());
+        manager.begin().unwrap();
+        assert!(manager.current().verified_gs_port.is_none());
     }
 
     #[test]

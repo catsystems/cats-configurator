@@ -51,6 +51,9 @@ uuid = { version = "1", features = ["v4", "serde"] }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+dbus = "0.9"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 futures-util = { version = "0.3", default-features = false }
 plist = "1"
