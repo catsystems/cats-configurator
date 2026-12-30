@@ -20,6 +20,13 @@ export function isVegaSerialPort(port) {
   );
 }
 
+export function isGroundStationSerialPort(port) {
+  return (
+    normalizeUsbId(port?.vendorId) === "239A" &&
+    normalizeUsbId(port?.productId) === "80AB"
+  );
+}
+
 export function getSerialPortIdentity(port) {
   if (!port || typeof port !== "object") return null;
   const identity = [port.serialNumber, port.locationId, port.path].find(
@@ -41,12 +48,9 @@ export function getSerialPortOptions(ports, showOtherPorts) {
   const vegaPorts = ports.filter(isVegaSerialPort);
   if (!showOtherPorts) return vegaPorts;
 
-  const otherPorts = ports.filter((port) => {
-    const isGroundStation =
-      normalizeUsbId(port.vendorId) === "239A" &&
-      normalizeUsbId(port.productId) === "80AB";
-    return !isVegaSerialPort(port) && !isGroundStation;
-  });
+  const otherPorts = ports.filter(
+    (port) => !isVegaSerialPort(port) && !isGroundStationSerialPort(port),
+  );
   return [...vegaPorts, ...otherPorts];
 }
 

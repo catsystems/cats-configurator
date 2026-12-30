@@ -52,6 +52,16 @@ describe("offline manual", () => {
     expect(book.article.querySelector("#loc-21").textContent).toMatch(
       /Connection/,
     );
+    const gs = book.article.querySelector("#loc-45 + ol");
+    expect(gs.textContent).toContain(
+      "checks for your Ground Station automatically",
+    );
+    expect(gs.textContent).toContain("Check for updates");
+    expect(gs.nextElementSibling.textContent).toContain("Start Bootloader");
+    expect(gs.nextElementSibling.textContent).toContain(
+      "Configurator continues automatically",
+    );
+    expect(gs.nextElementSibling.textContent).toContain("1200-baud reset");
     const images = [...book.article.querySelectorAll("img")];
     const clips = [...book.article.querySelectorAll("audio")];
     expect(images).toHaveLength(45);

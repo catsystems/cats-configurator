@@ -1,9 +1,24 @@
 import { defineStore } from "pinia";
 import { CONFIG_SETTINGS } from "@/modules/settings.js";
+import {
+  getSerialPortIdentity,
+  isGroundStationSerialPort,
+} from "@/modules/vega-autodetect.js";
+
+function stationPorts(ports) {
+  return JSON.stringify(
+    ports
+      .filter(isGroundStationSerialPort)
+      .map((port) => [port.path, getSerialPortIdentity(port)])
+      .sort(),
+  );
+}
 
 export const useAppStore = defineStore("app", {
   state: () => ({
     serialPorts: [],
+    gsConnection: 0,
+    scannedGsConnection: 0,
     active: false,
     cliHistory: [],
     preflightReport: null,
@@ -29,6 +44,8 @@ export const useAppStore = defineStore("app", {
   }),
   getters: {
     firmwareBusy: (state) => Boolean(state.firmware?.busy),
+    groundStationDetected: (state) =>
+      state.serialPorts.some(isGroundStationSerialPort),
     isEventsChanged(state) {
       return Object.values(state.events).some((event) => {
         const values = event.actions.flatMap((action) => [
@@ -41,11 +58,36 @@ export const useAppStore = defineStore("app", {
     snackbarState: (state) => state.snackbar,
   },
   actions: {
-    setFirmwareSnapshot(snapshot) {
+    setFirmwareSnapshot(snapshot, scannedConnection) {
       if (snapshot?.revision < this.firmware?.revision) return;
+      if (scannedConnection !== undefined)
+        this.scannedGsConnection = scannedConnection;
+      // Port polling pauses during installation. Use the port that passed
+      // verification once, so a USB rename doesn't trigger another check.
+      if (
+        snapshot?.stage === "succeeded" &&
+        snapshot.revision > (this.firmware?.revision ?? -1) &&
+        isGroundStationSerialPort(snapshot.verifiedGsPort)
+      ) {
+        this.setSerialPorts([
+          ...this.serialPorts.filter(
+            (port) => !isGroundStationSerialPort(port),
+          ),
+          snapshot.verifiedGsPort,
+        ]);
+        this.scannedGsConnection = this.gsConnection;
+      }
       this.firmware = snapshot;
     },
     setSerialPorts(ports) {
+      // Keep the scan tied to one USB connection, even off the firmware page
+      // or when a different station reuses the same port.
+      if (
+        this.firmware &&
+        stationPorts(ports) !== stationPorts(this.serialPorts)
+      ) {
+        this.gsConnection++;
+      }
       this.serialPorts = ports;
     },
     setStaticData({ key, value }) {

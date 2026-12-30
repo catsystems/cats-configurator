@@ -24,9 +24,11 @@ the current app session; after restart such an asset is downloaded again.
 Firmware downgrades are allowed through the normal update confirmation, including
 installing the official stable release over a newer development version. The same
 policy applies to Vega, Ground Station, and preparation of GS radio firmware.
-Same-version reinstalls and unknown/unverified installed versions still require
-their existing confirmations. Image validation and post-install verification
-apply equally to upgrades and downgrades.
+For Ground Station application firmware, the final button explicitly confirms
+a reinstall, downgrade or installation with an unknown version. The GS and
+radio dialogs share the same tracking, recording and closed-file check.
+Vega retains its separate unknown-version confirmation. Image validation and
+post-install verification apply equally to upgrades and downgrades.
 
 - Vega requires an accessible STM32 Bootloader WinUSB driver on Windows,
   an identified Vega reporting CALIBRATING or READY, no pending serial transaction,
@@ -52,31 +54,115 @@ apply equally to upgrades and downgrades.
   the separate application-start request. No mass erase, option-byte writes,
   protection changes, or USB reset commands are exposed. Failure leaves the
   device in DFU; retry revalidates the cache and selects the same DFU identity.
-- Ground Station reads component versions from its mounted `version.json` and uses a USB runtime
-  `DFU_DETACH` request to invoke the `0x11F2` TinyUF2 reset hint. The 1200-baud
-  transition enters ESP32 ROM download mode and must not be used for UF2 updates.
-  If runtime DFU is inaccessible (for example, its Windows interface has no
-  compatible driver), enter Settings → Update Firmware → Ground Station on the
-  device, then check devices again. More than one ambiguous application/recovery device is
-  rejected. Only validated ESP32-S2 application UF2 files are copied as `NEW.UF2`.
+- Connect the Ground Station by USB and choose **Open Firmware Updates** on
+  Home. You can leave Vega disconnected. The first check starts automatically
+  when Configurator detects the GS. An empty result also refreshes when you
+  plug it in. Use **Check for updates** to refresh later or find a GS already
+  in recovery. A pending retry or verification stays available when you return.
+- Choose **Update Ground Station** and compare the installed and proposed
+  versions. If the installed version is the same or newer, the action offers
+  a reinstall or downgrade instead. Stop tracking and recording, close the
+  drive's files, tick the safety checkbox and confirm the installation.
+  Leave USB connected through both restarts. If newly read version information
+  requires different approval, the confirmation reopens with the new details.
+  Use **Review update** to return to it if you closed it.
+- Configurator uses one USB runtime `DFU_DETACH` request to invoke the
+  `0x11F2` TinyUF2 reset hint. A 1200-baud reset would enter ESP32 ROM download
+  mode and is never used. Configurator retries transient USB discovery and
+  interface access failures before sending the request. A lost reply during
+  restart still allows the update to continue once the application disappears
+  and exactly one new, supported, writable TinyUF2 drive mounts.
+- Before restart, Configurator releases the writable GS data volume on the
+  selected USB device. Keep USB connected. If the drive is busy, close its
+  files and select **Retry update**. A missing or read-only data volume
+  requires no unmount. Configurator never forces an unmount or repairs the
+  filesystem.
+  - Linux matches the serial and block devices in sysfs and asks UDisks2
+    for a normal unmount.
+  - macOS checks the disk's IOKit ancestry against the selected USB device
+    and unmounts just that volume with diskutil.
+  - Windows matches the disk under the selected USB device to its drive
+    letter, locks the volume to flush writes and exclude open files, then
+    dismounts it. The lock stays held through the restart. This applies to
+    both Windows USB drivers.
+- Windows tries WinUSB first. If it identifies the station and its runtime
+  interface but the driver does not support that claim, Configurator tries
+  the same interface through libusb for stations using libusb-win32. It
+  rechecks the USB location, product, serial when available, and interface
+  before requesting a restart. This path uses the system's existing libusbK
+  support and does not install drivers. A busy interface or denied access
+  still stops the operation. If the driver cannot open the interface, start
+  recovery from the GS screen and select **Check for updates**.
+- Connect one station at a time. Before copying, Configurator rejects
+  competing recovery drives, running stations and already mounted GS version
+  files. A drive that was present before restart cannot become the destination
+  merely by becoming writable.
+- If the interface or driver cannot restart the GS automatically, Configurator
+  waits up to two minutes for you to select **Settings → System → Update
+  Firmware → Ground Station** on the device. Older firmware uses **Settings →
+  General → Start Bootloader**. You can cancel while the app
+  waits for this step. After restart, the same update continues automatically.
+  If the drive does not mount, open it in your file manager. If the wait
+  expires in recovery, select **Check for updates** and choose the recovery
+  drive. A busy interface or missing USB permission has its own guidance.
+  Only validated ESP32-S2 application UF2 files are copied as `NEW.UF2`.
   The bootloader and partition table are never updated by this feature.
-- Copy/flush completion or drive disappearance alone is not success: the
-  restarted device must expose the selected firmware version in a freshly read
-  `version.json` after recovery disconnects and its application reconnects.
+- Configurator verifies installation by waiting for recovery to disconnect,
+  the application to reconnect and a freshly read `version.json` to report
+  the selected firmware version.
   During final sync, Windows errors 433 or 1167, Linux `EIO` or `ENODEV`, and
   macOS `ENXIO` proceed to that verification after the OS accepted the entire
   image. TinyUF2 can restart before the host finalizes the file.
   Partial writes and other I/O errors remain failures.
 
+### Ground Station startup and TinyUF2
+
 Current Ground Station firmware generates `/version.json` containing
 `ground_station`, `telemetry_1`, and `telemetry_2` before handing its FAT volume to
-the PC. Configurator uses that file for discovery, pre-update version policy,
+the PC. The serial port can appear several seconds earlier while the GS
+checks both receivers. Discovery allows up to nine seconds for this drive
+to appear alongside the release check. During preparation or retry, Configurator
+also allows up to nine seconds for the selected GS or its previously detected
+metadata to return. Ready devices proceed immediately. Legacy devices named
+`CATS Groundstation` predate this file and skip the mount wait. If the version
+remains unknown, the user can still confirm the update.
+Configurator uses that file for discovery, pre-update version policy,
 and post-restart verification. It requires one unambiguous application device and
-one metadata volume; missing/malformed metadata remains unknown. No GS serial
+one metadata volume. A read-only USB mount can report versions. The recovery
+drive and radio firmware destination still need write access. After a verified
+restart Configurator refreshes the radio destination from the new mount.
+Missing or malformed metadata remains unknown. No GS serial
 console is opened, and neither the console banner nor old `version.txt` is used.
 File metadata is device-reported information, not cryptographic attestation.
 Missing, malformed, or failed metadata does not disable the device or its drive.
 Configuration, calibration, and logs remain untouched.
+
+The GS application (`239A:80AB`) can share a serial number with other units.
+TinyUF2 uses a different USB identity. Its Saola 1R WROVER drive usually
+appears as **SAOLA1RBOOT** (`239A:00A5`) and Saola 1M WROOM as
+**SAOLA1MBOOT** (`239A:00A7`). Drive letters, labels and FAT serial numbers
+cannot identify a particular GS. Configurator checks the mounted volume
+and the exact `Board-ID` in `INFO_UF2.TXT` before copying. Connect only
+the intended unit when starting directly in recovery.
+
+TinyUF2 presents a [simulated FAT disk](https://github.com/adafruit/tinyuf2/blob/8542b474ffa19c0dd66a8ccc99b1d6b8caff8d12/src/ghostfat.c).
+Each 512-byte UF2 block carries 256 bytes addressed relative to
+[the first OTA partition](https://github.com/adafruit/tinyuf2/blob/8542b474ffa19c0dd66a8ccc99b1d6b8caff8d12/ports/espressif/boards/board_flash.c).
+Configurator limits the decoded image to 1,408 KiB and checks the additional
+`Flash Size` value when present. The older 0.10.2 build omits this field.
+The updater checks the ESP32-S2 family, block map and
+[ESP application header](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s2/api-reference/system/app_image_format.html).
+It rejects the separate `update-tinyuf2` application even if renamed.
+Factory images and bootloader upgrades are outside this workflow.
+
+The bootloader [counts distinct UF2 blocks in memory](https://github.com/adafruit/tinyuf2/blob/8542b474ffa19c0dd66a8ccc99b1d6b8caff8d12/src/msc.c#L128-L181)
+and can restart as soon as they arrive. Linux may log FAT errors for the
+temporary Saola drive when it disappears during final sync. The updater
+checks the running version on the returning GS data drive before reporting
+success. If a copy is interrupted and the
+same drive remains connected, **Retry update** sends the same validated
+image. Avoid mixing images during one recovery session. After the complete
+image was submitted, **Check version again** only repeats verification.
 
 ### Ground Station radio preparation (2.0.0 testing installer)
 
@@ -84,9 +170,10 @@ Matched against fetched `cats-embedded origin/main` at `d03fa477971158c6ca9c62c8
 On Firmware Updates, select the normal GS USB drive in **Ground Station radios**.
 Discovery requires a mounted FAT removable volume and the three component fields
 in `version.json`; these identify a candidate, not cryptographic device identity.
-The user confirms the intended destination. The two radio versions are displayed
-as unverified file metadata. Both are checked for reported same-version reinstalls,
-and explicit unknown/unverified-version confirmation is required.
+The copy prompt identifies the selected destination. Configurator displays the
+two versions reported on the drive and shows Unknown for missing readings.
+Copying the file requires no separate acknowledgment of those readings. If
+either receiver reports the offered version, confirm the reinstall as well.
 
 The native host downloads the official stable telemetry asset and checks its
 size, available SHA-256 digest, and STM32G071 vectors (256 bytes–128 KiB, 36 KiB
@@ -180,6 +267,26 @@ disappeared. With the finalization handling updated, an authorized reinstall of
 1.3.3 passed native reconnect and version verification. Both receiver versions
 reported 1.2.0 afterward.
 
+On 2026-12-27, a Linux x86-64 bench test with a Saola 1R WROVER running
+TinyUF2 0.35.0 downgraded the GS to the official 1.4.0 release. Configurator
+then verified two reinstalls, including a retry after another process held
+the runtime DFU interface. The bootloader volume appeared about 1.5 seconds
+after USB enumeration. The normal GS drive took 5.2–7.4 seconds. Both radios
+still reported 1.2.1. The names and contents of all 17 files other than
+`version.json` matched before and after, including configuration and nine
+CSV logs. A power cycle, controls check and fresh USB version read passed.
+The application validator also accepted official versions 1.3.0 through
+1.4.0 and rejected the pinned 0.35.0 TinyUF2 self-updater.
+
+On 2026-12-30, a physical Saola 1R on Linux passed the
+[five-release GS upgrade matrix](skills/cats-configurator-test/references/ground-station.md#gs-upgrade-matrix).
+All ten forward pairs from 1.3.0 through 1.4.0 and six setup downgrades
+completed without a manual restart or retry. On each run, the data volume
+unmounted before USB disconnect, TinyUF2 appeared, and the returning GS
+reported the selected version. The offline FAT check passed after each
+install. Both receiver versions and all 19 files other than `version.json`
+remained unchanged, including the configuration and nine logs.
+
 ## Validation and release readiness
 
 Run the normal frontend tests, Rust tests, lint, and builds. The ignored
@@ -261,8 +368,8 @@ write revalidates its cached bytes. A GS retry preserves the checked `version.js
 version and confirmation from before entering recovery. It does not replace that
 approval with metadata from an unrelated or ambiguous volume.
 
-After a successful write, a failed reconnection/version check offers **Retry
-connection check**. It does not download, erase, or rewrite another image. Missing
+After a successful write, a failed reconnection/version check offers **Check
+version again**. It does not download, erase, or rewrite another image. Missing
 or delayed startup reporting is retried within bounded deadlines; a reported
 version mismatch remains a failure. Accepted cancellation cannot be lost before
 the background worker starts, and cancellation is rejected after the transition

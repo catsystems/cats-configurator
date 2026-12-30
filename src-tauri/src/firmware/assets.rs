@@ -199,6 +199,35 @@ pub fn client(download: bool) -> Result<reqwest::Client, HostError> {
         .map_err(|e| HostError::new("firmware_network", e.to_string()))
 }
 
+// Limit only the desktop bench's GS candidates. Normal release eligibility,
+// download validation and selection of the other components still apply.
+#[cfg(any(test, feature = "desktop-test"))]
+fn pin_gs_release(releases: &mut [Release], version: &str) {
+    let name = format!("ground_station-{version}.UF2");
+    for release in releases {
+        release.assets.retain(|asset| {
+            !asset.name.starts_with(Target::GroundStation.prefix()) || asset.name == name
+        });
+    }
+}
+
+#[cfg(any(test, feature = "desktop-test"))]
+fn check_gs_plan(releases: &[Release], plan: &str) -> Result<(), HostError> {
+    // Check the whole itinerary before the first downgrade. In particular,
+    // don't leave the station on an older release if the return image is missing.
+    for version in plan.split(',') {
+        let mut candidates = releases.to_vec();
+        pin_gs_release(&mut candidates, version);
+        if !select_assets(&candidates)
+            .iter()
+            .any(|asset| asset.target == Target::GroundStation)
+        {
+            return Err(error(format!("GS release {version} is unavailable.")));
+        }
+    }
+    Ok(())
+}
+
 pub async fn releases() -> Result<Vec<Asset>, HostError> {
     let client = client(false)?;
     let mut releases = Vec::new();
@@ -228,6 +257,16 @@ pub async fn releases() -> Result<Vec<Asset>, HostError> {
         let done = entries.len() < 100;
         releases.extend(entries);
         if done {
+            #[cfg(feature = "desktop-test")]
+            if std::env::var("CATS_DESKTOP_TEST_MODE").as_deref() == Ok("gs")
+                && let Ok(version) = std::env::var("CATS_DESKTOP_TEST_INSTALL_VERSION")
+                && !version.is_empty()
+            {
+                if let Ok(plan) = std::env::var("CATS_DESKTOP_TEST_GS_PLAN") {
+                    check_gs_plan(&releases, &plan)?;
+                }
+                pin_gs_release(&mut releases, &version);
+            }
             return Ok(select_assets(&releases));
         }
     }
@@ -328,8 +367,24 @@ pub fn validate_uf2(bytes: &[u8]) -> Result<(), HostError> {
                 "UF2 contains duplicate, missing, overlapping, or out-of-range application blocks.",
             ));
         }
-        if index == 0 && block[32] != 0xe9 {
-            return Err(error("UF2 does not contain an ESP application image."));
+        if index == 0 {
+            // ESP-IDF stores the chip ID in the image header and esp_app_desc_t
+            // after the first segment header. The TinyUF2 self-updater has the
+            // same family, addresses and ESP header as an ordinary GS image.
+            let image = &block[32..32 + 256];
+            if image[0] != 0xe9
+                || image[12..14] != 2u16.to_le_bytes()
+                || word(image, 32) != 0xabcd_5432
+            {
+                return Err(error("UF2 does not contain an ESP32-S2 application image."));
+            }
+            // Arduino GS builds can legitimately leave the project name empty.
+            let project = image[80..112].split(|&byte| byte == 0).next().unwrap();
+            if project == b"update-tinyuf2" {
+                return Err(error(
+                    "This file updates TinyUF2 itself. Select Ground Station application firmware.",
+                ));
+            }
         }
         seen[index] = true;
     }
@@ -389,8 +444,10 @@ mod tests {
             ] {
                 b[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
             }
-            b[32] = 0xe9;
         }
+        bytes[32] = 0xe9;
+        bytes[32 + 12] = 2;
+        bytes[32 + 32..32 + 36].copy_from_slice(&0xabcd_5432u32.to_le_bytes());
         bytes
     }
     #[test]
@@ -481,6 +538,23 @@ mod tests {
         assert!(validate_vega(&bin()[..255]).is_err());
     }
     #[test]
+    fn uf2_checks_the_esp_application_even_when_its_first_block_arrives_last() {
+        for offset in [0, 12, 13, 32] {
+            let mut bytes = uf2();
+            bytes[32 + offset] ^= 1;
+            assert!(validate_uf2(&bytes).is_err(), "ESP image offset {offset}");
+        }
+        let mut bytes = uf2();
+        bytes[32 + 80..32 + 94].copy_from_slice(b"update-tinyuf2");
+        let swapped = [&bytes[512..], &bytes[..512]].concat();
+        assert!(
+            validate_uf2(&swapped)
+                .unwrap_err()
+                .message
+                .contains("TinyUF2")
+        );
+    }
+    #[test]
     fn uf2_rejects_wrong_family_duplicates_addresses_flags_and_truncation() {
         assert!(validate_uf2(&uf2()).is_ok());
         for offset in [0, 4, 8, 12, 16, 20, 24, 28, 508, 512 + 20] {
@@ -537,6 +611,52 @@ mod tests {
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
     }
+    #[test]
+    fn gs_bench_pins_only_a_published_application_and_never_falls_back() {
+        let asset = |name: &str| ReleaseAsset {
+            id: 1,
+            name: name.into(),
+            size: 512,
+            browser_download_url: format!(
+                "https://github.com/catsystems/cats-embedded/releases/download/test/{name}"
+            ),
+            digest: None,
+        };
+        let stable = Release {
+            draft: false,
+            prerelease: false,
+            html_url: "https://github.com/catsystems/cats-embedded/releases/tag/test".into(),
+            body: None,
+            assets: vec![
+                asset("ground_station-1.3.0.UF2"),
+                asset("ground_station-1.4.0.UF2"),
+                asset("telemetry-1.2.0.bin"),
+                asset("flight_computer-3.0.2.bin"),
+            ],
+        };
+        let preview = Release {
+            prerelease: true,
+            assets: vec![asset("ground_station-1.3.1.UF2")],
+            ..stable.clone()
+        };
+        assert!(check_gs_plan(std::slice::from_ref(&stable), "1.3.0,1.4.0").is_ok());
+        assert!(check_gs_plan(&[stable.clone(), preview.clone()], "1.3.0,1.3.1,1.4.0").is_err());
+        for (version, expected) in [("1.3.0", Some("1.3.0")), ("1.3.1", None), ("missing", None)] {
+            let mut releases = [stable.clone(), preview.clone()];
+            pin_gs_release(&mut releases, version);
+            let selected = select_assets(&releases);
+            let selected_version = |target| {
+                selected
+                    .iter()
+                    .find(|a| a.target == target)
+                    .map(|a| a.version.as_str())
+            };
+            assert_eq!(selected_version(Target::GroundStation), expected);
+            assert_eq!(selected_version(Target::Telemetry), Some("1.2.0"));
+            assert_eq!(selected_version(Target::Vega), Some("3.0.2"));
+        }
+    }
+
     #[test]
     fn stable_selection_uses_component_version_and_digest_is_checked() {
         let make = |version: &str, draft, prerelease| Release {

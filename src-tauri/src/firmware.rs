@@ -33,6 +33,10 @@ use crate::{
 use assets::{Asset, Target};
 use dfu::Dfu;
 use hardware::RecoveryDrive;
+#[cfg(feature = "desktop-test")]
+pub(crate) use hardware::gs_port;
+
+const GS_MOUNT_GRACE: Duration = Duration::from_secs(9);
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -53,6 +57,50 @@ pub struct Device {
     pub telemetry_versions: Option<[Option<String>; 2]>,
 }
 
+impl Device {
+    fn radio_destination(drive: telemetry::Drive) -> Option<Self> {
+        if !drive.volume.writable {
+            return None;
+        }
+        Some(Self {
+            id: Uuid::new_v4().to_string(),
+            target: Target::Telemetry,
+            label: format!(
+                "GS radio firmware destination ({})",
+                drive.volume.root.display()
+            ),
+            mode: "storage".into(),
+            version: None,
+            version_source: "file-unverified".into(),
+            notice: None,
+            port: None,
+            drive: None,
+            telemetry_versions: Some([
+                drive.versions.telemetry_1.clone(),
+                drive.versions.telemetry_2.clone(),
+            ]),
+            telemetry_drive: Some(drive),
+        })
+    }
+
+    fn set_gs_version(&mut self, drive: Option<&telemetry::Drive>) {
+        self.version = drive.map(|d| d.versions.ground_station.clone());
+        self.version_source = if self.version.is_some() {
+            "version-json"
+        } else {
+            "unknown"
+        }
+        .into();
+        self.notice = self.version.is_none().then(|| {
+            if self.port.as_ref().is_some_and(hardware::legacy_gs) {
+                "This Ground Station does not report its installed version. You can still update.".into()
+            } else {
+                "You can still update. To see the installed version first, mount the Ground Station drive and select Check for updates.".into()
+            }
+        });
+    }
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
@@ -66,6 +114,9 @@ pub struct Snapshot {
     pub failed_stage: Option<String>,
     pub can_retry: bool,
     pub retry_connection_only: bool,
+    pub review_device_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verified_gs_port: Option<SerialPortSummary>,
     pub devices: Vec<Device>,
     pub available: Vec<Asset>,
     pub releases_checked: bool,
@@ -85,6 +136,8 @@ impl Default for Snapshot {
             failed_stage: None,
             can_retry: false,
             retry_connection_only: false,
+            review_device_id: None,
+            verified_gs_port: None,
             devices: Vec::new(),
             available: Vec::new(),
             releases_checked: false,
@@ -117,7 +170,6 @@ struct Job {
     dfu: Option<Dfu>,
     vega_dfu_timed_out: bool,
     awaiting_reconnect: bool,
-    before_ports: Vec<SerialPortSummary>,
 }
 
 pub struct FirmwareManager {
@@ -180,6 +232,8 @@ impl FirmwareManager {
             state.failed_stage = None;
             state.can_retry = false;
             state.retry_connection_only = false;
+            state.review_device_id = None;
+            state.verified_gs_port = None;
         }
         Ok(())
     }
@@ -197,21 +251,42 @@ impl FirmwareManager {
                 }
                 Err(error) if error.code == "firmware_cancelled" => {
                     state.stage = "cancelled".into();
-                    state.message =
-                        "Cancelled before the device transition or file copy. No firmware was written.".into();
+                    state.message = "Cancelled. No firmware was written.".into();
                 }
                 Err(error) => {
-                    if error.code == "firmware_verification" {
-                        state.stage = "verifying".into();
-                    }
-                    state.failed_stage = Some(state.stage.clone());
-                    state.message = recovery_message(&state.stage, error.code).into();
-                    state.stage = "failed".into();
-                    state.error = Some(error);
                     let job = self.job.lock().unwrap();
-                    state.can_retry = job.is_some();
-                    state.retry_connection_only =
-                        job.as_ref().is_some_and(|job| job.awaiting_reconnect);
+                    let gs = job
+                        .as_ref()
+                        .filter(|job| job.device.target == Target::GroundStation);
+                    if let Some(job) = gs
+                        && matches!(
+                            error.code,
+                            "firmware_reinstall_confirmation"
+                                | "firmware_unknown_confirmation"
+                                | "gs_new_downgrade"
+                        )
+                    {
+                        // version.json may have appeared (or disappeared) since
+                        // discovery. Replaying the old approval can never fix it.
+                        state.stage = "review-needed".into();
+                        state.message = "The installed version information changed. Review the update before continuing.".into();
+                        state.review_device_id = Some(job.device.id.clone());
+                    } else {
+                        if error.code == "firmware_verification" {
+                            state.stage = "verifying".into();
+                        }
+                        state.failed_stage = Some(state.stage.clone());
+                        let guidance =
+                            gs.and_then(|_| gs_recovery_advice(&state.stage, error.code));
+                        let (message, retry) = guidance
+                            .unwrap_or_else(|| (recovery_message(&state.stage, error.code), true));
+                        state.message = message.into();
+                        state.stage = "failed".into();
+                        state.error = Some(error);
+                        state.can_retry = retry && job.is_some();
+                        state.retry_connection_only =
+                            job.as_ref().is_some_and(|job| job.awaiting_reconnect);
+                    }
                 }
             }
         }
@@ -256,8 +331,7 @@ impl FirmwareManager {
 
     pub fn check(self: &Arc<Self>) -> Result<Snapshot, HostError> {
         self.begin()?;
-        *self.job.lock().unwrap() = None;
-        self.stage("checking", "Checking for updates…", true);
+        self.begin_check();
         let manager = Arc::clone(self);
         tauri::async_runtime::spawn(async move {
             let result = tokio::select! {
@@ -267,6 +341,17 @@ impl FirmwareManager {
             manager.finish(result);
         });
         Ok(self.current())
+    }
+    fn begin_check(&self) {
+        *self.job.lock().unwrap() = None;
+        // Discovery may finish even if fetching releases fails. Never pair
+        // newly discovered devices with the previous check's offers.
+        {
+            let mut state = self.snapshot.lock().unwrap();
+            state.available.clear();
+            state.releases_checked = false;
+        }
+        self.stage("checking", "Checking for updates…", true);
     }
     async fn refresh(&self) -> Result<(), HostError> {
         self.check_cancelled()?;
@@ -287,8 +372,45 @@ impl FirmwareManager {
         Ok(())
     }
 
+    // A USB reconnect exposes the port first, then version.json. Both
+    // discovery and preparation remain cancellable throughout this grace.
+    async fn application_devices(
+        &self,
+        preparing_gs: Option<&Job>,
+    ) -> Result<(Vec<SerialPortSummary>, usize, Vec<telemetry::Drive>), HostError> {
+        let started = Instant::now();
+        let mut waiting = false;
+        loop {
+            self.check_cancelled()?;
+            let ports = gs_scan(async || SerialManager::list()).await?;
+            let drives = gs_scan(telemetry::readable_drives).await?;
+            if !gs_startup_pending(&ports, !drives.is_empty(), preparing_gs)
+                || started.elapsed() >= GS_MOUNT_GRACE
+            {
+                if waiting && preparing_gs.is_none() {
+                    self.stage("checking", "Checking for updates…", true);
+                }
+                let count = ports.iter().filter(|p| hardware::gs_port(p)).count();
+                return Ok((ports, count, drives));
+            }
+            if !waiting {
+                waiting = true;
+                if preparing_gs.is_some() {
+                    self.stage(
+                        "preparing",
+                        "Waiting for the Ground Station and its USB drive…",
+                        true,
+                    );
+                } else {
+                    self.stage("checking", "Ground Station connected. Waiting for its USB drive to report the installed version…", true);
+                }
+            }
+            sleep(Duration::from_millis(500)).await;
+        }
+    }
+
     async fn discover(&self) -> Result<(Vec<Device>, Option<String>), HostError> {
-        let ports = SerialManager::list()?;
+        let (ports, gs_count, drives) = self.application_devices(None).await?;
         let connected = self.serial.connected_path().await;
         let mut devices = Vec::new();
         let mut telemetry = None;
@@ -333,17 +455,8 @@ impl FirmwareManager {
                     Err(error) => device.notice = Some(error.message),
                 }
             } else if target == Target::GroundStation {
-                match hardware::read_gs_file().await {
-                    Ok(Some(version)) => {
-                        device.version = Some(version);
-                        device.version_source = "version-json".into();
-                    }
-                    Ok(None) => {
-                        device.notice = Some(
-                            "Mount the Ground Station USB drive to check its firmware version."
-                                .into(),
-                        )
-                    }
+                match hardware::select_gs_drive(&drives, gs_count) {
+                    Ok(drive) => device.set_gs_version(drive),
                     Err(error) => device.notice = Some(error.message),
                 }
             }
@@ -353,7 +466,7 @@ impl FirmwareManager {
             devices.push(Device {
                 id: Uuid::new_v4().to_string(),
                 target: Target::GroundStation,
-                label: format!("Ground Station recovery ({})", drive.root.display()),
+                label: format!("Ground Station recovery ({})", drive.volume.root.display()),
                 mode: "recovery".into(),
                 version: None,
                 version_source: "unknown".into(),
@@ -364,27 +477,7 @@ impl FirmwareManager {
                 telemetry_versions: None,
             });
         }
-        for drive in telemetry::drives().await? {
-            devices.push(Device {
-                id: Uuid::new_v4().to_string(),
-                target: Target::Telemetry,
-                label: format!(
-                    "GS radio firmware destination ({})",
-                    drive.volume.root.display()
-                ),
-                mode: "storage".into(),
-                version: None,
-                version_source: "file-unverified".into(),
-                notice: None,
-                port: None,
-                drive: None,
-                telemetry_versions: Some([
-                    drive.versions.telemetry_1.clone(),
-                    drive.versions.telemetry_2.clone(),
-                ]),
-                telemetry_drive: Some(drive),
-            });
-        }
+        devices.extend(drives.into_iter().filter_map(Device::radio_destination));
         Ok((devices, telemetry))
     }
 
@@ -444,7 +537,6 @@ impl FirmwareManager {
             dfu: None,
             vega_dfu_timed_out: false,
             awaiting_reconnect: false,
-            before_ports: Vec::new(),
         });
         self.spawn_update();
         Ok(self.current())
@@ -522,15 +614,16 @@ impl FirmwareManager {
             let original = job.device.port.as_ref().ok_or_else(|| {
                 HostError::new("firmware_device", "Application device identity is missing.")
             })?;
-            let port = if job.vega_dfu_timed_out {
-                let port = self.wait_for_vega_application(original).await?;
-                job.vega_dfu_timed_out = false;
-                self.stage("preparing", "Preparing the firmware update…", true);
-                port
-            } else {
-                unique_port(original)?
-            };
-            let installed = if job.device.target == Target::Vega {
+            let shown = job.device.version.clone();
+            let port = if job.device.target == Target::Vega {
+                let port = if job.vega_dfu_timed_out {
+                    let port = self.wait_for_vega_application(original).await?;
+                    job.vega_dfu_timed_out = false;
+                    self.stage("preparing", "Preparing the firmware update…", true);
+                    port
+                } else {
+                    unique_port(original)?
+                };
                 if self.serial.connected_path().await.as_deref() != Some(&port.path) {
                     self.serial.connect_for_firmware(port.path.clone()).await?;
                 }
@@ -542,21 +635,33 @@ impl FirmwareManager {
                     .await?;
                 safe_vega_status(&status)?;
                 job.device.label = format!("Vega ({})", port.path);
-                version
-            } else {
-                hardware::read_gs_file().await?
-            };
-            job.device.version = installed;
-            job.device.version_source = if job.device.version.is_some() {
-                if job.device.target == Target::GroundStation {
-                    "version-json"
-                } else {
+                job.device.version = version;
+                job.device.version_source = if job.device.version.is_some() {
                     "serial"
+                } else {
+                    "unknown"
                 }
+                .into();
+                port
             } else {
-                "unknown"
-            }
-            .into();
+                let (ports, gs_count, drives) = self.application_devices(Some(job)).await?;
+                if gs_count == 0 {
+                    return Err(HostError::new(
+                        "gs_usb_unavailable",
+                        "The selected Ground Station has not reconnected.",
+                    ));
+                }
+                let drive = hardware::select_gs_drive(&drives, gs_count)?;
+                let port = matching_port(original, ports)?.ok_or_else(|| {
+                    HostError::new(
+                        "firmware_ambiguous",
+                        "The connected Ground Station does not match your selection.",
+                    )
+                })?;
+                job.device.label = format!("Ground Station ({})", port.path);
+                job.device.set_gs_version(drive);
+                port
+            };
             job.device.port = Some(port);
             {
                 let mut state = self.snapshot.lock().unwrap();
@@ -565,6 +670,13 @@ impl FirmwareManager {
                 }
             }
             self.emit();
+            if job.device.target == Target::GroundStation {
+                review_new_gs_downgrade(
+                    shown.as_deref(),
+                    job.device.version.as_deref(),
+                    &job.asset.version,
+                )?;
+            }
             version_policy(
                 job.device.version.as_deref(),
                 &job.asset.version,
@@ -695,17 +807,29 @@ impl FirmwareManager {
         Ok(bytes)
     }
 
-    async fn update_device(&self, job: &mut Job, bytes: Vec<u8>) -> Result<(), HostError> {
-        // No cancellable future or process termination is allowed beyond this boundary.
+    // Lock out cancellation atomically with checking the last request. This
+    // applies both to automatic entry and to a restart from the GS screen.
+    fn begin_transition(&self, message: &str) -> Result<(), HostError> {
         {
             let mut state = self.snapshot.lock().unwrap();
             self.check_cancelled()?;
             state.stage = "awaiting-bootloader".into();
-            state.message = "Entering recovery mode…".into();
+            state.message = message.into();
             state.cancellable = false;
             state.progress = None;
         }
         self.emit();
+        Ok(())
+    }
+
+    async fn update_device(&self, job: &mut Job, bytes: Vec<u8>) -> Result<(), HostError> {
+        self.begin_transition(match job.device.target {
+            Target::GroundStation if job.device.drive.is_none() => {
+                "Restarting the Ground Station for the update…"
+            }
+            Target::GroundStation => "Checking the Ground Station update drive…",
+            _ => "Entering recovery mode…",
+        })?;
         match job.device.target {
             Target::Vega => self.update_vega(job, &bytes).await,
             Target::GroundStation => self.update_gs(job, bytes).await,
@@ -856,7 +980,10 @@ impl FirmwareManager {
                     Ok((Some(installed), telemetry)) => {
                         verify_running_version(Some(&installed), &job.asset.version)?;
                         self.snapshot.lock().unwrap().telemetry_version = telemetry;
-                        self.complete_device(job, Some(installed));
+                        job.device.version = Some(installed);
+                        job.device.version_source = "serial".into();
+                        job.device.notice = None;
+                        self.complete_device(job, None);
                         return Ok(());
                     }
                     _ => {
@@ -875,53 +1002,39 @@ impl FirmwareManager {
     }
 
     async fn update_gs(&self, job: &mut Job, bytes: Vec<u8>) -> Result<(), HostError> {
-        let before_ports: Vec<_> = SerialManager::list()?
-            .into_iter()
-            .filter(hardware::gs_port)
-            .collect();
-        job.before_ports = before_ports.clone();
         let drive = if let Some(expected) = &job.device.drive {
-            let drives = hardware::recovery_drives().await?;
-            if drives.len() != 1 || &drives[0] != expected {
-                return Err(HostError::new(
-                    "gs_drive_changed",
-                    "Connect only the selected Ground Station recovery drive, then retry.",
-                ));
-            }
+            // copy_uf2 rechecks the target for both direct recovery and retry.
             expected.clone()
         } else {
             let port = unique_port(job.device.port.as_ref().unwrap())?;
-            if before_ports.len() != 1 {
+            if SerialManager::list()?
+                .iter()
+                .filter(|p| hardware::gs_port(p))
+                .count()
+                != 1
+            {
                 return Err(HostError::new(
                     "firmware_ambiguous",
                     "Disconnect other Ground Stations before entering TinyUF2.",
                 ));
             }
-            let before = hardware::recovery_drives().await?;
-            hardware::enter_gs(&port).await?;
-            let deadline = Instant::now() + Duration::from_secs(30);
-            loop {
-                let found: Vec<_> = hardware::recovery_drives()
-                    .await?
-                    .into_iter()
-                    .filter(|d| !before.contains(d))
-                    .collect();
-                let application_present = SerialManager::list()?
-                    .iter()
-                    .any(|candidate| hardware::same_port(&port, candidate));
-                if !found.is_empty() && !application_present {
-                    break exactly_one(
-                        found,
-                        "Multiple new TinyUF2 drives appeared; no firmware was copied.",
-                    )?;
+            // A pre-existing volume can become writable or finish loading
+            // INFO_UF2.TXT during the restart. It isn't a new recovery mount.
+            let mut before = gs_scan(volumes::mounted).await?;
+            let restart = hardware::enter_gs(&port).await?;
+            let result = match restart.reply {
+                Ok(reply) => self.wait_for_gs_drive(&before, reply).await,
+                Err(error) => Err(error),
+            };
+            match result {
+                Err(error) if error.code == "gs_dfu_unsupported" => {
+                    // No automatic reset was accepted. Keep the validated
+                    // image and track mounts until the user restarts the GS.
+                    self.wait_for_gs_restart(&port, &error.message, &mut before)
+                        .await?;
+                    self.wait_for_gs_drive(&before, None).await?
                 }
-                if Instant::now() >= deadline {
-                    return Err(HostError::new(
-                        "gs_bootloader_timeout",
-                        "Ground Station did not enter TinyUF2. Enter Bootloader on the device and check devices again.",
-                    ));
-                }
-                sleep(Duration::from_millis(300)).await;
+                result => result?,
             }
         };
         job.device.drive = Some(drive.clone());
@@ -934,21 +1047,116 @@ impl FirmwareManager {
         self.reconnect(job).await
     }
 
+    async fn wait_for_gs_restart(
+        &self,
+        port: &SerialPortSummary,
+        reason: &str,
+        before: &mut Vec<volumes::Volume>,
+    ) -> Result<(), HostError> {
+        self.stage("gs-restart-needed", reason, true);
+        let deadline = Instant::now() + Duration::from_secs(120);
+        loop {
+            self.check_cancelled()?;
+            // Sample mounts first. Once the GS has left, its own TinyUF2
+            // drive may already be mounted and must not enter the baseline.
+            let mounts = gs_scan(volumes::mounted).await?;
+            let ports: Vec<_> = gs_scan(async || SerialManager::list())
+                .await?
+                .into_iter()
+                .filter(hardware::gs_port)
+                .collect();
+            if ports.is_empty() {
+                return self.begin_transition("Waiting for the Ground Station update drive…");
+            }
+            if ports.len() != 1 || !hardware::same_port(&ports[0], port) {
+                return Err(HostError::new(
+                    "firmware_ambiguous",
+                    "The selected Ground Station changed while waiting for the restart.",
+                ));
+            }
+            for mount in mounts {
+                if !before.contains(&mount) {
+                    before.push(mount);
+                }
+            }
+            if Instant::now() >= deadline {
+                return Err(HostError::new(
+                    "gs_restart_timeout",
+                    "The Ground Station is still running normally. No firmware was written.",
+                ));
+            }
+            tokio::select! {
+                _ = sleep(Duration::from_millis(300)) => {},
+                error = self.cancellation() => return Err(error),
+            }
+        }
+    }
+
+    async fn wait_for_gs_drive(
+        &self,
+        before: &[volumes::Volume],
+        detach_error: Option<nusb::transfer::TransferError>,
+    ) -> Result<RecoveryDrive, HostError> {
+        let started = Instant::now();
+        let mut mounting = None;
+        let mut mount_hint = false;
+        loop {
+            let drives = gs_scan(hardware::recovery_drives).await?;
+            let application_present = gs_scan(async || SerialManager::list())
+                .await?
+                .iter()
+                .any(hardware::gs_port);
+            // A slow shutdown must not use up the mount timeout.
+            let elapsed = if application_present {
+                started.elapsed()
+            } else {
+                mounting
+                    .get_or_insert_with(|| {
+                        self.stage(
+                            "awaiting-bootloader",
+                            "Waiting for the Ground Station update drive…",
+                            false,
+                        );
+                        Instant::now()
+                    })
+                    .elapsed()
+            };
+            if let Some(drive) = hardware::gs_recovery_target(
+                before,
+                drives,
+                application_present,
+                detach_error,
+                elapsed,
+            )? {
+                return Ok(drive);
+            }
+            if !application_present && !mount_hint && elapsed >= Duration::from_secs(6) {
+                mount_hint = true;
+                self.stage("awaiting-bootloader", "Waiting for the update drive. Open SAOLA1RBOOT or SAOLA1MBOOT in your file manager if it hasn’t mounted automatically.", false);
+            }
+            sleep(Duration::from_millis(300)).await;
+        }
+    }
+
     async fn reconnect_gs(&self, job: &mut Job) -> Result<(), HostError> {
         self.stage(
             "reconnecting",
-            "Waiting for Ground Station to report its firmware version…",
+            "Waiting for the Ground Station to restart…",
             false,
         );
         let deadline = Instant::now() + Duration::from_secs(45);
         while let Some(drive) = job.device.drive.as_ref() {
-            if !hardware::recovery_drives().await?.contains(drive) {
+            if !gs_scan(volumes::mounted)
+                .await?
+                .iter()
+                .any(|v| drive.same_mount(v))
+            {
                 break;
             }
             if Instant::now() >= deadline {
                 return Err(HostError::new(
                     "gs_recovery_timeout",
-                    "UF2 image was submitted but the recovery drive did not disconnect. Installation is not verified.",
+                    "The update drive is still connected. Configurator could not verify that the Ground Station restarted.",
                 ));
             }
             sleep(Duration::from_millis(300)).await;
@@ -957,29 +1165,51 @@ impl FirmwareManager {
         job.device.mode = "application".into();
         // Give application startup its full allowance after the drive leaves.
         let deadline = Instant::now() + Duration::from_secs(45);
+        let mut checking_version = None;
+        let mut mount_hint = false;
         loop {
-            let ports: Vec<_> = SerialManager::list()?
+            let ports: Vec<_> = gs_scan(async || SerialManager::list())
+                .await?
                 .into_iter()
                 .filter(hardware::gs_port)
-                .filter(|port| match &job.device.port {
-                    Some(original) => hardware::same_port(original, port),
-                    None => !job
-                        .before_ports
-                        .iter()
-                        .any(|old| hardware::same_port(old, port)),
+                .filter(|port| {
+                    job.device
+                        .port
+                        .as_ref()
+                        .is_none_or(|original| hardware::same_port(original, port))
                 })
                 .collect();
-            if !ports.is_empty() {
+            let application_present = !ports.is_empty();
+            if application_present {
                 let port = exactly_one(
                     ports,
                     "Multiple Ground Stations appeared after the update; installation is not verified.",
                 )?;
-                job.device.port = Some(port.clone());
-                match hardware::read_gs_file().await {
-                    Ok(Some(installed)) => {
-                        verify_running_version(Some(&installed), &job.asset.version)?;
-                        self.complete_device(job, Some(installed));
+                let since_reconnect = checking_version.get_or_insert_with(|| {
+                    self.stage(
+                        "reconnecting",
+                        "Ground Station reconnected. Checking the installed version…",
+                        false,
+                    );
+                    Instant::now()
+                });
+                job.device.label = format!("Ground Station ({})", port.path);
+                job.device.port = Some(port);
+                match hardware::read_gs_drive().await {
+                    Ok(Some(drive)) => {
+                        verify_running_version(
+                            Some(&drive.versions.ground_station),
+                            &job.asset.version,
+                        )?;
+                        job.device.set_gs_version(Some(&drive));
+                        self.complete_device(job, Some(drive));
                         return Ok(());
+                    }
+                    Ok(None)
+                        if !mount_hint && since_reconnect.elapsed() >= Duration::from_secs(10) =>
+                    {
+                        mount_hint = true;
+                        self.stage("reconnecting", "Waiting for the installed version. Open the CATS GS drive in your file manager if it hasn’t mounted automatically.", false);
                     }
                     Ok(None) => {}
                     Err(_) if Instant::now() < deadline => {}
@@ -989,27 +1219,68 @@ impl FirmwareManager {
             if Instant::now() >= deadline {
                 return Err(HostError::new(
                     "firmware_reconnect",
-                    "Could not read the Ground Station firmware version after restart. Mount its USB drive and select Check version again. Installation is not verified.",
+                    if application_present {
+                        "Could not verify the installed version. Make sure the normal Ground Station USB drive is mounted."
+                    } else {
+                        "The selected Ground Station has not reconnected. Check its USB connection."
+                    },
                 ));
             }
             sleep(Duration::from_millis(500)).await;
         }
     }
-    fn complete_device(&self, job: &mut Job, version: Option<String>) {
-        job.device.version = version;
-        job.device.version_source = if job.device.target == Target::GroundStation {
-            "version-json"
-        } else {
-            "serial"
-        }
-        .into();
-        job.device.notice = None;
+    fn complete_device(&self, job: &Job, gs_drive: Option<telemetry::Drive>) {
         let mut state = self.snapshot.lock().unwrap();
+        if let Some(drive) = gs_drive {
+            state.verified_gs_port = job.device.port.clone();
+            // USB remounts change the volume identity. Retire the old radio
+            // destination and use the same fresh metadata that verified the GS.
+            state.devices.retain(|d| d.target != Target::Telemetry);
+            state.devices.extend(Device::radio_destination(drive));
+        }
         if let Some(device) = state.devices.iter_mut().find(|d| d.id == job.device.id) {
             *device = job.device.clone();
         }
         state.message = format!("Firmware {} installed and verified.", job.asset.version);
     }
+}
+
+fn gs_startup_pending(
+    ports: &[SerialPortSummary],
+    has_drive: bool,
+    preparing_gs: Option<&Job>,
+) -> bool {
+    let mut stations = ports.iter().filter(|p| hardware::gs_port(p));
+    let Some(port) = stations.next() else {
+        // On Retry the user may have just plugged the GS back in.
+        return preparing_gs.is_some();
+    };
+    if has_drive || stations.next().is_some() || hardware::legacy_gs(port) {
+        return false;
+    }
+    preparing_gs.is_none_or(|job| {
+        job.device.version.is_some()
+            && !job.request.unknown_version_confirmed
+            && job
+                .device
+                .port
+                .as_ref()
+                .is_some_and(|selected| hardware::same_port(selected, port))
+    })
+}
+
+// A bad sample during USB enumeration is not evidence of a disconnect.
+// Only retry read-only scans, never the restart request or firmware write.
+async fn gs_scan<T>(mut scan: impl AsyncFnMut() -> Result<T, HostError>) -> Result<T, HostError> {
+    for _ in 0..2 {
+        match scan().await {
+            Err(e) if matches!(e.code, "serial_list_failed" | "firmware_volumes") => {
+                sleep(Duration::from_millis(200)).await;
+            }
+            result => return result,
+        }
+    }
+    scan().await
 }
 
 fn cache_error(error: impl std::fmt::Display) -> HostError {
@@ -1080,14 +1351,36 @@ fn telemetry_version_policy(
     available: &str,
     request: &StartRequest,
 ) -> Result<(), HostError> {
-    // File metadata cannot establish a verified running version. Require that
-    // acknowledgement and confirmation of a reinstall reported by either radio.
-    version_policy(None, available, request)?;
-    for installed in [&versions.telemetry_1, &versions.telemetry_2] {
-        version_policy(installed.as_deref(), available, request)?;
+    // Copying a file does not flash the receivers. Missing readings are OK,
+    // but a known match on either receiver still requires reinstall consent.
+    for installed in [&versions.telemetry_1, &versions.telemetry_2]
+        .into_iter()
+        .flatten()
+    {
+        version_policy(Some(installed), available, request)?;
     }
     Ok(())
 }
+fn review_new_gs_downgrade(
+    shown: Option<&str>,
+    installed: Option<&str>,
+    offered: &str,
+) -> Result<(), HostError> {
+    let offered =
+        Version::parse(offered).map_err(|_| assets::error("Invalid release firmware version."))?;
+    let newer = |s: Option<&str>| {
+        s.and_then(|s| Version::parse(s).ok())
+            .is_some_and(|v| v.cmp_precedence(&offered).is_gt())
+    };
+    if newer(installed) && !newer(shown) {
+        return Err(HostError::new(
+            "gs_new_downgrade",
+            "The installed Ground Station version is newer than the selected release.",
+        ));
+    }
+    Ok(())
+}
+
 fn version_policy(
     installed: Option<&str>,
     available: &str,
@@ -1124,6 +1417,53 @@ fn verify_running_version(installed: Option<&str>, expected: &str) -> Result<(),
         ))
     }
 }
+// A retry reuses the original request and device identity. If either needs
+// refreshing, direct the user to the corresponding action instead.
+fn gs_recovery_advice(stage: &str, code: &str) -> Option<(&'static str, bool)> {
+    match code {
+        "gs_restart_timeout" => Some((
+            "Select Retry update when you’re ready to restart using the Ground Station screen.",
+            true,
+        )),
+        "gs_mount_timeout" => Some((
+            "Open SAOLA1RBOOT or SAOLA1MBOOT in your file manager, then select Check for updates and choose the recovery drive. No firmware was copied.",
+            false,
+        )),
+        "gs_image_too_large" => Some((
+            "No firmware was copied. Check that the connected device is the intended Ground Station and that its bootloader uses the GS partition layout.",
+            false,
+        )),
+        "gs_recovery_timeout" => Some((
+            "If the Ground Station restarted, select Check version again. If the update drive stays open, select Check for updates and choose the recovery drive to retry the same firmware.",
+            true,
+        )),
+        "gs_copy" => Some((
+            "If the update drive is still connected, select Retry update to send the same firmware again. If the drive has changed, select Check for updates.",
+            true,
+        )),
+        "gs_drive_changed" | "firmware_ambiguous" if stage != "reconnecting" => Some((
+            "Connect only the intended Ground Station and select Check for updates to identify it again.",
+            false,
+        )),
+        "gs_usb_permission_denied" | "gs_usb_access" | "gs_usb_busy" => {
+            Some(("No firmware was written.", true))
+        }
+        "gs_restart_failed" | "gs_usb_unavailable" => Some((
+            "No firmware was written. Reconnect the same Ground Station, close other USB tools and select Retry update.",
+            true,
+        )),
+        _ if stage == "reconnecting" => Some((
+            "Keep USB connected and select Check version again. This only reads the running version and won’t reinstall the firmware.",
+            true,
+        )),
+        _ if stage == "awaiting-bootloader" || stage == "gs-restart-needed" => Some((
+            "No firmware was written. Check the USB connection and select Check for updates.",
+            false,
+        )),
+        _ => None,
+    }
+}
+
 fn recovery_message(stage: &str, code: &str) -> &'static str {
     if matches!(code, "dfu_timeout" | "vega_retry_timeout") {
         return "Unplug Vega and reconnect the same board to a different USB port if available. Once Vega is back, select Retry update.";
@@ -1198,9 +1538,233 @@ mod tests {
             dfu: None,
             vega_dfu_timed_out: false,
             awaiting_reconnect: false,
-            before_ports: Vec::new(),
         }
     }
+    fn gs_manager() -> FirmwareManager {
+        let events = Arc::new(EventBus::default());
+        let manager = FirmwareManager::new(events.clone(), Arc::new(SerialManager::new(events)));
+        *manager.job.lock().unwrap() = Some(recovery_job());
+        manager
+    }
+
+    #[test]
+    fn a_failed_refresh_does_not_offer_previous_firmware_to_a_new_station() {
+        let manager = Arc::new(gs_manager());
+        {
+            let mut state = manager.snapshot.lock().unwrap();
+            state.available.push(recovery_job().asset);
+            state.releases_checked = true;
+        }
+        manager.begin().unwrap();
+        manager.begin_check();
+        manager
+            .snapshot
+            .lock()
+            .unwrap()
+            .devices
+            .push(recovery_job().device);
+        manager.finish(Err(HostError::new("firmware_network", "Offline")));
+        let state = manager.current();
+        assert_eq!(state.failed_stage.as_deref(), Some("checking"));
+        assert!(!state.releases_checked);
+        assert!(state.available.is_empty());
+        assert_eq!(
+            manager.start(request()).err().unwrap().code,
+            "firmware_asset"
+        );
+    }
+
+    fn gs_application_port() -> SerialPortSummary {
+        SerialPortSummary {
+            path: "COM7".into(),
+            vendor_id: Some("239A".into()),
+            product_id: Some("80AB".into()),
+            serial_number: None,
+            location_id: None,
+            manufacturer: None,
+            friendly_name: Some("CATS Ground Station".into()),
+        }
+    }
+
+    #[test]
+    fn gs_waits_for_reconnect_and_known_metadata_without_delaying_ready_or_legacy_units() {
+        let port = gs_application_port();
+        let mut job = recovery_job();
+        job.device.port = Some(port.clone());
+        let one = std::slice::from_ref(&port);
+        assert!(!gs_startup_pending(&[], false, None));
+        assert!(gs_startup_pending(&[], false, Some(&job)));
+        assert!(gs_startup_pending(one, false, None));
+        assert!(gs_startup_pending(one, false, Some(&job)));
+        assert!(!gs_startup_pending(one, true, Some(&job)));
+        assert!(!gs_startup_pending(
+            &[port.clone(), port.clone()],
+            false,
+            Some(&job)
+        ));
+        job.device.version = None;
+        job.request.unknown_version_confirmed = true;
+        assert!(!gs_startup_pending(one, false, Some(&job)));
+        let older = SerialPortSummary {
+            friendly_name: Some("CATS Groundstation".into()),
+            ..port
+        };
+        assert!(!gs_startup_pending(&[older], false, None));
+    }
+
+    #[tokio::test]
+    async fn gs_retries_transient_enumeration_and_preserves_the_last_error() {
+        let mut attempts = 0;
+        let result = gs_scan(async || {
+            attempts += 1;
+            if attempts == 1 {
+                Err(HostError::new("serial_list_failed", "restarting"))
+            } else {
+                Ok("ready")
+            }
+        })
+        .await;
+        assert_eq!(result.unwrap(), "ready");
+        let mut attempts = 0;
+        let err = gs_scan(async || {
+            attempts += 1;
+            Err::<(), _>(HostError::new(
+                "firmware_volumes",
+                format!("scan {attempts}"),
+            ))
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(err.message, "scan 3");
+    }
+
+    #[test]
+    fn gs_only_reviews_a_downgrade_that_the_user_has_not_already_seen() {
+        let manager = gs_manager();
+        for shown in [None, Some("1.3.0"), Some("1.3.1+local")] {
+            manager.begin().unwrap();
+            manager.stage("preparing", "preparing", true);
+            manager.finish(review_new_gs_downgrade(shown, Some("1.3.2"), "1.3.1"));
+            let state = manager.current();
+            assert_eq!(state.stage, "review-needed");
+            assert_eq!(state.review_device_id.as_deref(), Some("device"));
+            assert!(!state.can_retry);
+        }
+        review_new_gs_downgrade(Some("1.3.2"), Some("1.3.3"), "1.3.1").unwrap();
+        review_new_gs_downgrade(None, Some("1.3.1+local"), "1.3.1").unwrap();
+        review_new_gs_downgrade(None, Some("1.3.1-rc.1"), "1.3.1").unwrap();
+    }
+
+    #[test]
+    fn gs_late_metadata_prompts_for_review_instead_of_replaying_the_old_request() {
+        let manager = gs_manager();
+        for installed in [Some("1.1.0"), None] {
+            manager.begin().unwrap();
+            manager.stage("preparing", "preparing", true);
+            manager.finish(version_policy(installed, "1.1.0", &request()));
+            let state = manager.current();
+            assert_eq!(state.stage, "review-needed");
+            assert_eq!(state.review_device_id.as_deref(), Some("device"));
+            assert!(state.error.is_none() && !state.can_retry && !state.busy);
+        }
+        manager.begin().unwrap();
+        assert!(manager.current().review_device_id.is_none());
+    }
+
+    #[test]
+    fn gs_recovery_guidance_offers_only_valid_actions() {
+        let manager = gs_manager();
+        for (code, retry) in [
+            ("gs_usb_busy", true),
+            ("gs_usb_permission_denied", true),
+            ("gs_restart_failed", true),
+            ("gs_mount_timeout", false),
+            ("gs_image_too_large", false),
+            ("gs_drive_changed", false),
+            ("firmware_ambiguous", false),
+        ] {
+            manager.begin().unwrap();
+            manager.stage("awaiting-bootloader", "waiting", false);
+            manager.finish(Err(HostError::new(code, "USB error")));
+            let state = manager.current();
+            assert_eq!(state.can_retry, retry, "{code}");
+            assert!(!state.message.contains("enter the correct recovery mode"));
+            assert!(!state.message.contains("Settings"));
+        }
+        manager.begin().unwrap();
+        manager.stage("copying", "copying", false);
+        manager.finish(Err(HostError::new("gs_copy", "write failed")));
+        let state = manager.current();
+        assert!(state.can_retry && !state.retry_connection_only);
+        assert!(state.message.contains("same firmware"));
+        manager
+            .job
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .awaiting_reconnect = true;
+        manager.begin().unwrap();
+        manager.stage("reconnecting", "waiting", false);
+        manager.finish(Err(HostError::new("firmware_ambiguous", "USB error")));
+        let state = manager.current();
+        assert!(state.can_retry && state.retry_connection_only);
+        assert!(state.message.contains("Check version again"));
+    }
+
+    #[test]
+    fn gs_on_device_restart_honors_cancellation_up_to_the_transition() {
+        let manager = gs_manager();
+        manager.begin().unwrap();
+        manager.stage("gs-restart-needed", "waiting", true);
+        manager.cancel().unwrap();
+        let result = manager.begin_transition("copying");
+        assert_eq!(result.as_ref().unwrap_err().code, "firmware_cancelled");
+        manager.finish(result);
+        assert_eq!(manager.current().stage, "cancelled");
+        manager.begin().unwrap();
+        manager.stage("gs-restart-needed", "waiting", true);
+        manager.begin_transition("copying").unwrap();
+        assert!(manager.cancel().is_err());
+    }
+
+    #[tokio::test]
+    async fn gs_read_only_metadata_verifies_version_but_never_enables_radio_writes() {
+        let drive = telemetry::Drive {
+            volume: volumes::Volume {
+                root: "CATS GS".into(),
+                identity: "new".into(),
+                writable: false,
+            },
+            versions: telemetry::Versions {
+                ground_station: "1.1.0".into(),
+                telemetry_1: Some("1.2.0".into()),
+                telemetry_2: None,
+            },
+        };
+        let manager = gs_manager();
+        let mut job = recovery_job();
+        let mut old = drive.clone();
+        old.volume.writable = true;
+        old.volume.identity = "old".into();
+        manager.snapshot.lock().unwrap().devices =
+            vec![job.device.clone(), Device::radio_destination(old).unwrap()];
+        job.device.port = Some(gs_application_port());
+        job.device.set_gs_version(Some(&drive));
+        manager.complete_device(&job, Some(drive.clone()));
+        manager.finish(Ok(()));
+        let state = manager.current();
+        let snapshot = serde_json::to_value(&state).unwrap();
+        assert_eq!(snapshot["verifiedGsPort"]["path"], "COM7");
+        let devices = state.devices;
+        assert_eq!(devices.len(), 1);
+        assert_eq!(devices[0].version.as_deref(), Some("1.1.0"));
+        assert_eq!(devices[0].version_source, "version-json");
+        assert!(telemetry::check_drive(&drive).await.is_err());
+        manager.begin().unwrap();
+        assert!(manager.current().verified_gs_port.is_none());
+    }
+
     #[test]
     fn matches_a_reconnected_port_and_rejects_ambiguous_matches() {
         let original = SerialPortSummary {
@@ -1326,31 +1890,36 @@ mod tests {
         assert!(!manager.busy());
     }
     #[test]
-    fn telemetry_checks_both_radios_and_requires_cached_version_acknowledgement() {
-        let versions = telemetry::Versions {
+    fn telemetry_staging_checks_either_radio_for_reinstall_without_version_acknowledgement() {
+        let mut versions = telemetry::Versions {
             ground_station: "1.3.0".into(),
             telemetry_1: Some("1.1.0".into()),
             telemetry_2: Some("1.2.0".into()),
         };
         let mut req = request();
-        assert_eq!(
-            telemetry_version_policy(&versions, "1.2.0", &req)
-                .unwrap_err()
-                .code,
-            "firmware_unknown_confirmation"
-        );
-        req.unknown_version_confirmed = true;
+        for offered in ["1.2.0", "1.1.0"] {
+            assert_eq!(
+                telemetry_version_policy(&versions, offered, &req)
+                    .unwrap_err()
+                    .code,
+                "firmware_reinstall_confirmation"
+            );
+        }
+        req.reinstall_confirmed = true;
+        telemetry_version_policy(&versions, "1.2.0", &req).unwrap();
+        telemetry_version_policy(&versions, "1.1.0", &req).unwrap();
+        req.reinstall_confirmed = false;
+        telemetry_version_policy(&versions, "1.0.0", &req).unwrap();
+        versions.telemetry_1 = None;
+        telemetry_version_policy(&versions, "1.3.0", &req).unwrap();
         assert_eq!(
             telemetry_version_policy(&versions, "1.2.0", &req)
                 .unwrap_err()
                 .code,
             "firmware_reinstall_confirmation"
         );
-        req.reinstall_confirmed = true;
+        versions.telemetry_2 = None;
         telemetry_version_policy(&versions, "1.2.0", &req).unwrap();
-        telemetry_version_policy(&versions, "1.1.0", &req).unwrap();
-        req.reinstall_confirmed = false;
-        telemetry_version_policy(&versions, "1.0.0", &req).unwrap();
     }
 
     #[test]

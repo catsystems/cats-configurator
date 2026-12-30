@@ -12,8 +12,10 @@
   font-family: var(--cats-font-body);
 }
 
+// Router buttons render as anchors. Keep their variant colors and the
+// existing specificity for ordinary links with their own component styles.
 .text-primary,
-.v-card-text a {
+.v-card-text a:where(:not(.v-btn)) {
   color: rgb(var(--v-theme-accent-text));
 }
 

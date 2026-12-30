@@ -318,8 +318,12 @@ describe("Configurator desktop with the test Vega", () => {
   it("disconnects the Vega and disables connection-dependent actions", async () => {
     await $("button=disconnect").click();
     const footer = await $("footer");
+    const disconnected =
+      process.env.CATS_DESKTOP_TEST_WITH_GS === "1"
+        ? /Ground Station detected via USB/
+        : /Vega Status: Disconnected/;
     await browser.waitUntil(async () =>
-      /Status: Disconnected/.test(await footer.getText()),
+      disconnected.test(await footer.getText()),
     );
     assert.equal(await $("button=Connect").isDisplayed(), true);
   });
