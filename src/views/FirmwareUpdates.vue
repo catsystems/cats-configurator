@@ -41,7 +41,7 @@
         <v-btn
           v-if="snapshot.reviewDeviceId"
           color="primary"
-          :disabled="busy || !!changedTab"
+          :disabled="busy || !!changedTab || gsScanStale"
           @click="reviewUpdate"
           >Review update</v-btn
         >
@@ -386,7 +386,7 @@ export default {
     localError: "",
     hideSuccessfulCheck: false,
     checkPending: false,
-    checkedPresentGs: false,
+    attemptedGsConnection: null,
     ready: false,
     submittedGsId: null,
     dialog: false,
@@ -402,16 +402,27 @@ export default {
       busy: "firmwareBusy",
       changedTab: "changedTab",
       groundStationDetected: "groundStationDetected",
+      gsConnection: "gsConnection",
+      gsScanStale: (store) => store.gsConnection !== store.scannedGsConnection,
       active: "active",
       appUpdating: "appUpdating",
     }),
+    currentDevices() {
+      // The native checking snapshot still contains the previous scan.
+      if (this.snapshot?.stage === "checking") return [];
+      const devices = this.snapshot?.devices ?? [];
+      if (!this.gsScanStale) return devices;
+      return devices.filter((device) => device.target === "vega");
+    },
     autoCheckGs() {
-      // A check clears the native retry job. Only check on first use or
-      // after a completed scan found no devices, once per USB connection.
+      // A check clears the native retry job. Keep failures, pending reviews
+      // and prepared radio files available until the user acts.
       return (
         this.ready &&
         this.groundStationDetected &&
-        !this.checkedPresentGs &&
+        this.attemptedGsConnection !== this.gsConnection &&
+        !this.checkPending &&
+        !this.dialog &&
         !this.active &&
         !this.appUpdating &&
         !this.changedTab &&
@@ -420,7 +431,7 @@ export default {
         ((this.snapshot.stage === "idle" && !this.snapshot.releasesChecked) ||
           (this.snapshot.stage === "succeeded" &&
             this.snapshot.releasesChecked &&
-            !this.snapshot.devices.length))
+            (this.gsScanStale || !this.snapshot.devices.length)))
       );
     },
     showStatus() {
@@ -487,6 +498,8 @@ export default {
     },
     gsHint() {
       if (this.busy) return "";
+      if (this.gsScanStale && this.groundStationDetected)
+        return "The connected Ground Station changed. Select Check for updates to refresh its version.";
       const stations = this.devices("ground-station");
       if (!stations.length)
         return "Connect the Ground Station by USB. No Vega connection is needed. If it doesn’t appear, select Check for updates.";
@@ -551,8 +564,12 @@ export default {
     },
   },
   watch: {
-    groundStationDetected(present) {
-      if (!present) this.checkedPresentGs = false;
+    gsConnection() {
+      if (this.dialog && this.confirmTarget !== "vega") {
+        this.dialog = false;
+        this.safetyConfirmed = false;
+        this.reinstallConfirmed = false;
+      }
     },
     autoCheckGs(shouldCheck) {
       if (shouldCheck) this.check();
@@ -585,7 +602,7 @@ export default {
         this.checkPending = false;
       }
     },
-    "snapshot.devices": {
+    currentDevices: {
       immediate: true,
       handler() {
         for (const target of this.targets) {
@@ -603,10 +620,7 @@ export default {
   methods: {
     ...mapActions(useAppStore, ["setFirmwareSnapshot", "showSuccessSnackbar"]),
     devices(target) {
-      return (
-        this.snapshot?.devices?.filter((device) => device.target === target) ??
-        []
-      );
+      return this.currentDevices.filter((device) => device.target === target);
     },
     device(target) {
       if (this.ambiguousStation(target)) return undefined;
@@ -630,25 +644,29 @@ export default {
       return `Update ${target.name}`;
     },
     radioSupportsUpdates(version) {
-      const parts = version?.split("+")[0].split(".").map(Number);
-      if (parts?.length !== 3 || parts.some((part) => !Number.isInteger(part)))
-        return false;
-      const [major, minor] = parts;
-      return major > 1 || (major === 1 && minor >= 2);
+      // The host validates SemVer. Compare the numeric components first.
+      // At exactly 1.2.0 a prerelease is older and build metadata is neutral.
+      const match = /^(\d+)\.(\d+)\.(\d+)([-+]|$)/.exec(version);
+      if (!match) return false;
+      const [, major, minor, patch, suffix] = match;
+      if (+major !== 1) return +major > 1;
+      if (+minor !== 2) return +minor > 2;
+      return +patch > 0 || suffix !== "-";
     },
     canUpdate(target) {
       return (
         !this.busy &&
+        !this.checkPending &&
         !this.changedTab &&
         this.snapshot?.platformSupported &&
         !!this.device(target) &&
         !!this.asset(target)
       );
     },
-    async perform(action) {
+    async perform(action, scannedConnection) {
       this.localError = "";
       try {
-        this.setFirmwareSnapshot(await action());
+        this.setFirmwareSnapshot(await action(), scannedConnection);
         return true;
       } catch (error) {
         this.localError = error.message;
@@ -657,11 +675,14 @@ export default {
     },
     async check() {
       if (this.checkPending || this.busy) return;
-      this.checkedPresentGs = this.groundStationDetected;
+      this.attemptedGsConnection = this.gsConnection;
       this.hideSuccessfulCheck = true;
       this.checkPending = true;
       if (
-        !(await this.perform(() => window.cats.firmware.check())) ||
+        !(await this.perform(
+          () => window.cats.firmware.check(),
+          this.attemptedGsConnection,
+        )) ||
         !this.busy
       )
         this.checkPending = false;

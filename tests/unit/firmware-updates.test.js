@@ -144,6 +144,157 @@ describe("firmware updates", () => {
     expect(window.cats.firmware.start).not.toHaveBeenCalled();
     wrapper.unmount();
   });
+  const station = (path, serialNumber) => ({
+    vendorId: "239A",
+    productId: "80AB",
+    path,
+    serialNumber,
+  });
+  function connectedStation(path, version, revision) {
+    const state = { ...snapshot(), stage: "succeeded", revision };
+    Object.assign(state.devices[0], {
+      id: "gs-" + revision,
+      mode: "application",
+      version,
+      versionSource: "version-json",
+      label: "Ground Station (" + path + ")",
+    });
+    state.devices.push({
+      id: "radios-" + revision,
+      target: "telemetry",
+      label: "Radio drive " + path,
+      telemetryVersions: ["1.2.0", "1.2.0"],
+    });
+    state.available.push({ id: 43, target: "telemetry", version: "1.2.0" });
+    return state;
+  }
+
+  it.each(["unplug", "same port", "new port"])(
+    "retires both GS actions and rescans once on replacement (%s)",
+    async (change) => {
+      const store = useAppStore();
+      const original = station("COM5", "old");
+      const replacement = station(
+        change === "same port" ? "COM5" : "COM9",
+        "new",
+      );
+      store.setSerialPorts([original]);
+      window.cats.firmware.current.mockResolvedValue(
+        connectedStation("COM5", "1.2.2", 1),
+      );
+      window.cats.firmware.check.mockResolvedValue(
+        connectedStation(replacement.path, "1.5.0", 2),
+      );
+      const wrapper = await render();
+      try {
+        const button = wrapper.get(
+          '[data-target="ground-station"] .firmware-action',
+        );
+        expect(button.text()).toBe("Reinstall Ground Station");
+        wrapper.vm.confirm(
+          change === "same port" ? "telemetry" : "ground-station",
+        );
+        wrapper.vm.safetyConfirmed = true;
+        await flushPromises();
+        store.setSerialPorts([{ ...original }, { path: "COM3" }]);
+        await flushPromises();
+        expect(wrapper.vm.dialog).toBe(true);
+        expect(window.cats.firmware.check).not.toHaveBeenCalled();
+        if (change === "unplug") {
+          store.setSerialPorts([]);
+          await flushPromises();
+          expect(wrapper.text()).not.toContain("COM5");
+          expect(button.element.disabled).toBe(true);
+          expect(wrapper.vm.canUpdate("telemetry")).toBe(false);
+          expect(window.cats.firmware.check).not.toHaveBeenCalled();
+        }
+        store.setSerialPorts([replacement]);
+        expect(wrapper.vm.confirmed).toBe(false);
+        await flushPromises();
+        expect(wrapper.vm.dialog).toBe(false);
+        expect(wrapper.vm.safetyConfirmed).toBe(false);
+        expect(button.text()).toBe("Downgrade to 1.2.2");
+        expect(wrapper.text()).toContain("Radio drive " + replacement.path);
+        expect(wrapper.vm.canUpdate("telemetry")).toBe(true);
+        store.setSerialPorts([{ ...replacement }]);
+        await flushPromises();
+        expect(window.cats.firmware.check).toHaveBeenCalledOnce();
+        expect(window.cats.firmware.start).not.toHaveBeenCalled();
+      } finally {
+        wrapper.unmount();
+      }
+    },
+  );
+  it("does not reuse a result if the GS changes during a background check", async () => {
+    const store = useAppStore();
+    const previous = connectedStation("COM5", "1.2.2", 1);
+    store.setSerialPorts([station("COM5", "one")]);
+    window.cats.firmware.current.mockResolvedValue(previous);
+    window.cats.firmware.check
+      .mockResolvedValueOnce({
+        ...previous,
+        revision: 2,
+        stage: "checking",
+        busy: true,
+        releasesChecked: false,
+        available: [],
+      })
+      .mockResolvedValueOnce(connectedStation("COM9", "1.5.0", 4));
+    const wrapper = await render();
+    store.setSerialPorts([station("COM7", "two")]);
+    await flushPromises();
+    expect(wrapper.text()).not.toContain("COM5");
+    store.setSerialPorts([station("COM9", "three")]);
+    await flushPromises();
+    expect(window.cats.firmware.check).toHaveBeenCalledOnce();
+    store.setFirmwareSnapshot(connectedStation("COM7", "1.2.2", 3));
+    expect(wrapper.vm.canUpdate("ground-station")).toBe(false);
+    await flushPromises();
+    expect(window.cats.firmware.check).toHaveBeenCalledTimes(2);
+    expect(wrapper.text()).toContain("COM9");
+    expect(wrapper.text()).not.toContain("COM7");
+    wrapper.unmount();
+  });
+  it("detects a station swapped off-page and defers checking until it is safe", async () => {
+    const store = useAppStore();
+    store.setSerialPorts([station("COM5", "old")]);
+    const previous = connectedStation("COM5", "1.2.2", 1);
+    store.setFirmwareSnapshot(previous);
+    window.cats.firmware.current.mockResolvedValue(previous);
+    window.cats.firmware.check.mockResolvedValue(
+      connectedStation("COM9", "1.5.0", 2),
+    );
+    store.setSerialPorts([station("COM9", "new")]);
+    store.setChangedTab("config");
+    const wrapper = await render();
+    expect(wrapper.text()).not.toContain("COM5");
+    expect(window.cats.firmware.check).not.toHaveBeenCalled();
+    store.setChangedTab(null);
+    await flushPromises();
+    expect(window.cats.firmware.check).toHaveBeenCalledOnce();
+    expect(wrapper.text()).toContain("COM9");
+    wrapper.unmount();
+  });
+  it("preserves a retry when the station reconnects", async () => {
+    const store = useAppStore();
+    const port = station("COM5", "one");
+    store.setSerialPorts([port]);
+    window.cats.firmware.current.mockResolvedValue({
+      ...connectedStation("COM5", "1.2.2", 1),
+      stage: "failed",
+      canRetry: true,
+      failedStage: "preparing",
+    });
+    const wrapper = await render();
+    store.setSerialPorts([]);
+    await flushPromises();
+    store.setSerialPorts([port]);
+    await flushPromises();
+    expect(wrapper.text()).toContain("Retry update");
+    expect(window.cats.firmware.check).not.toHaveBeenCalled();
+    expect(wrapper.vm.canUpdate("ground-station")).toBe(false);
+    wrapper.unmount();
+  });
   it.each([
     "failed",
     "review-needed",
@@ -360,6 +511,10 @@ describe("firmware updates", () => {
   });
   it.each([
     [["1.2.0", "2.0.0"], false],
+    [["1.2.0+custom", "1.2.1-rc.1"], false],
+    [["1.3.0-rc.1", "2.0.0-beta"], false],
+    [["1.2.0-bench2", "1.2.0"], true],
+    [["1.1.99", "1.3.0"], true],
     [[null, "1.2.0"], true],
   ])(
     "shows the compatibility warning only when 1.2.0+ is not confirmed for both radios",

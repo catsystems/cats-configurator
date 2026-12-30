@@ -1,10 +1,24 @@
 import { defineStore } from "pinia";
 import { CONFIG_SETTINGS } from "@/modules/settings.js";
-import { isGroundStationSerialPort } from "@/modules/vega-autodetect.js";
+import {
+  getSerialPortIdentity,
+  isGroundStationSerialPort,
+} from "@/modules/vega-autodetect.js";
+
+function stationPorts(ports) {
+  return JSON.stringify(
+    ports
+      .filter(isGroundStationSerialPort)
+      .map((port) => [port.path, getSerialPortIdentity(port)])
+      .sort(),
+  );
+}
 
 export const useAppStore = defineStore("app", {
   state: () => ({
     serialPorts: [],
+    gsConnection: 0,
+    scannedGsConnection: 0,
     active: false,
     cliHistory: [],
     preflightReport: null,
@@ -44,11 +58,21 @@ export const useAppStore = defineStore("app", {
     snackbarState: (state) => state.snackbar,
   },
   actions: {
-    setFirmwareSnapshot(snapshot) {
+    setFirmwareSnapshot(snapshot, scannedConnection) {
       if (snapshot?.revision < this.firmware?.revision) return;
+      if (scannedConnection !== undefined)
+        this.scannedGsConnection = scannedConnection;
       this.firmware = snapshot;
     },
     setSerialPorts(ports) {
+      // Keep the scan tied to one USB connection, even off the firmware page
+      // or when a different station reuses the same port.
+      if (
+        this.firmware &&
+        stationPorts(ports) !== stationPorts(this.serialPorts)
+      ) {
+        this.gsConnection++;
+      }
       this.serialPorts = ports;
     },
     setStaticData({ key, value }) {
