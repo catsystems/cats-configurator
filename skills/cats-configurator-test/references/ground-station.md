@@ -26,6 +26,8 @@ With a GS connected normally, choose **Open Firmware Updates** on Home. Verify t
 
 ## Ground Station radios
 
+- Verify that the copy prompt identifies the destination and uses the same safety checkbox as the Ground Station application. Check that an unknown radio reading adds no checkbox. Expect a separate reinstall checkbox only if either radio reports the offered version. In a dry run, select **Back** without copying.
+
 - Open the offline **Radio update guide**. Check compatibility for both reported receivers. Firmware 1.1.3 or earlier requires the one-time bootstrap described in the guide before the on-device receiver update can run. Record that as a blocker for installation when it is outside scope. For a requested preparation test, pick the normal GS USB volume on **Ground Station radios** and run **Copy radio firmware to USB**. Confirm the offered telemetry version and destination in the app. On success verify the staged image under `telemetry_firmware` and the **Radio update guide** action.
 - A **Radio firmware copied** result establishes successful staging. To test installation, eject the drive cleanly and use **Settings → System → Update Firmware → Radio Receivers** on the physical GS, following the guide for the installed version. Verify **Both radios verified** and both receiver versions on its screen, then power-cycle and reconnect and verify both versions in the refreshed metadata. Keep a failed or blocked receiver result distinct from successful staging.
 - The GS exposes its supported host workflows through **Firmware Updates** and the radio guide. Vega Configuration, Profiles, Preflight, and CLI are separate board workflows.

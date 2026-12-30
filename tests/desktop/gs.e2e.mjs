@@ -114,7 +114,18 @@ async function checkConfirmation(snapshot, operation, requestedVersion) {
   const confirmation = await dialog.getText();
   assert.ok(confirmation.includes(version));
   const submit = await dialog.$(".v-card-actions button:last-child");
+  const checks = await dialog.$$(".v-checkbox");
+  assert.equal(
+    await checks[0].$("label").getText(),
+    "Tracking and recording have stopped, and all Ground Station drive files are closed.",
+  );
   if (operation === radios) {
+    const reinstall = device.telemetryVersions.some(
+      (installed) => installed?.split("+")[0] === version,
+    );
+    assert.equal(checks.length, reinstall ? 2 : 1);
+    assert.equal(confirmation.includes("Reinstall this version."), reinstall);
+    assert.ok(confirmation.includes(device.label));
     assert.ok(confirmation.includes(radioMenu));
     assert.equal(await submit.getText(), "Copy file");
   }
@@ -122,7 +133,7 @@ async function checkConfirmation(snapshot, operation, requestedVersion) {
     const fields = await dialog.$$(".gs-version-change dd");
     assert.equal(await fields[0].getText(), device.version ?? "Unknown");
     assert.equal(await fields[1].getText(), version);
-    assert.equal((await dialog.$$(".v-checkbox")).length, 1);
+    assert.equal(checks.length, 1);
     const label = await submit.getText();
     const expected = expectedGsAction(device.version, version);
     assert.equal(label, expected);

@@ -25,8 +25,9 @@ Firmware downgrades are allowed through the normal update confirmation, includin
 installing the official stable release over a newer development version. The same
 policy applies to Vega, Ground Station, and preparation of GS radio firmware.
 For Ground Station application firmware, the final button explicitly confirms
-a reinstall, downgrade or installation with an unknown version. Vega and radio
-preparation retain their separate acknowledgments. Image validation and
+a reinstall, downgrade or installation with an unknown version. The GS and
+radio dialogs share the same tracking, recording and closed-file check.
+Vega retains its separate unknown-version confirmation. Image validation and
 post-install verification apply equally to upgrades and downgrades.
 
 - Vega requires an accessible STM32 Bootloader WinUSB driver on Windows,
@@ -153,9 +154,10 @@ Matched against fetched `cats-embedded origin/main` at `d03fa477971158c6ca9c62c8
 On Firmware Updates, select the normal GS USB drive in **Ground Station radios**.
 Discovery requires a mounted FAT removable volume and the three component fields
 in `version.json`; these identify a candidate, not cryptographic device identity.
-The user confirms the intended destination. The two radio versions are displayed
-as unverified file metadata. Both are checked for reported same-version reinstalls,
-and explicit unknown/unverified-version confirmation is required.
+The copy prompt identifies the selected destination. Configurator displays the
+two versions reported on the drive and shows Unknown for missing readings.
+Copying the file requires no separate acknowledgment of those readings. If
+either receiver reports the offered version, confirm the reinstall as well.
 
 The native host downloads the official stable telemetry asset and checks its
 size, available SHA-256 digest, and STM32G071 vectors (256 bytes–128 KiB, 36 KiB

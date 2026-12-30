@@ -1345,11 +1345,13 @@ fn telemetry_version_policy(
     available: &str,
     request: &StartRequest,
 ) -> Result<(), HostError> {
-    // File metadata cannot establish a verified running version. Require that
-    // acknowledgement and confirmation of a reinstall reported by either radio.
-    version_policy(None, available, request)?;
-    for installed in [&versions.telemetry_1, &versions.telemetry_2] {
-        version_policy(installed.as_deref(), available, request)?;
+    // Copying a file does not flash the receivers. Missing readings are OK,
+    // but a known match on either receiver still requires reinstall consent.
+    for installed in [&versions.telemetry_1, &versions.telemetry_2]
+        .into_iter()
+        .flatten()
+    {
+        version_policy(Some(installed), available, request)?;
     }
     Ok(())
 }
@@ -1871,31 +1873,36 @@ mod tests {
         assert!(!manager.busy());
     }
     #[test]
-    fn telemetry_checks_both_radios_and_requires_cached_version_acknowledgement() {
-        let versions = telemetry::Versions {
+    fn telemetry_staging_checks_either_radio_for_reinstall_without_version_acknowledgement() {
+        let mut versions = telemetry::Versions {
             ground_station: "1.3.0".into(),
             telemetry_1: Some("1.1.0".into()),
             telemetry_2: Some("1.2.0".into()),
         };
         let mut req = request();
-        assert_eq!(
-            telemetry_version_policy(&versions, "1.2.0", &req)
-                .unwrap_err()
-                .code,
-            "firmware_unknown_confirmation"
-        );
-        req.unknown_version_confirmed = true;
+        for offered in ["1.2.0", "1.1.0"] {
+            assert_eq!(
+                telemetry_version_policy(&versions, offered, &req)
+                    .unwrap_err()
+                    .code,
+                "firmware_reinstall_confirmation"
+            );
+        }
+        req.reinstall_confirmed = true;
+        telemetry_version_policy(&versions, "1.2.0", &req).unwrap();
+        telemetry_version_policy(&versions, "1.1.0", &req).unwrap();
+        req.reinstall_confirmed = false;
+        telemetry_version_policy(&versions, "1.0.0", &req).unwrap();
+        versions.telemetry_1 = None;
+        telemetry_version_policy(&versions, "1.3.0", &req).unwrap();
         assert_eq!(
             telemetry_version_policy(&versions, "1.2.0", &req)
                 .unwrap_err()
                 .code,
             "firmware_reinstall_confirmation"
         );
-        req.reinstall_confirmed = true;
+        versions.telemetry_2 = None;
         telemetry_version_policy(&versions, "1.2.0", &req).unwrap();
-        telemetry_version_policy(&versions, "1.1.0", &req).unwrap();
-        req.reinstall_confirmed = false;
-        telemetry_version_policy(&versions, "1.0.0", &req).unwrap();
     }
 
     #[test]

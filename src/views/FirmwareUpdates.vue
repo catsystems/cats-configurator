@@ -268,9 +268,7 @@
             :label="
               confirmTarget === 'vega'
                 ? 'Deployment charges are disconnected and Vega is safely on the bench.'
-                : confirmTarget === 'telemetry'
-                  ? 'This is my Ground Station drive. Tracking and recording have stopped, and its files are closed.'
-                  : 'Tracking and recording have stopped, and all Ground Station drive files are closed.'
+                : 'Tracking and recording have stopped, and all Ground Station drive files are closed.'
             "
             hide-details
             class="mb-3"
@@ -283,7 +281,7 @@
             class="mb-3"
           />
           <v-checkbox
-            v-if="confirmTarget !== 'ground-station' && unknownVersion"
+            v-if="needsUnknownConfirmation"
             v-model="unknownConfirmed"
             label="Continue without a verified installed version."
             hide-details
@@ -537,6 +535,9 @@ export default {
         !["serial", "version-json"].includes(device.versionSource)
       );
     },
+    needsUnknownConfirmation() {
+      return this.confirmTarget === "vega" && this.unknownVersion;
+    },
     confirmed() {
       if (!this.safetyConfirmed || !this.canUpdate(this.confirmTarget))
         return false;
@@ -545,7 +546,7 @@ export default {
       if (this.confirmTarget === "ground-station") return true;
       return (
         (!this.sameVersion || this.reinstallConfirmed) &&
-        (!this.unknownVersion || this.unknownConfirmed)
+        (!this.needsUnknownConfirmation || this.unknownConfirmed)
       );
     },
   },

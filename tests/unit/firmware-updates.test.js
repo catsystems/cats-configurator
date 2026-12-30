@@ -248,7 +248,7 @@ describe("firmware updates", () => {
     expect(wrapper.text()).toContain("Firmware installed and verified.");
     wrapper.unmount();
   });
-  it("prepares GS radio firmware only after drive, cached-version and reinstall confirmations", async () => {
+  it("requires a reinstall confirmation when either radio reports the offered version", async () => {
     const wrapper = await render();
     const state = snapshot();
     state.devices.push({
@@ -269,10 +269,14 @@ describe("firmware updates", () => {
     expect(wrapper.text()).toContain("Radio update guide");
     expect(wrapper.text()).toContain("Both radios need firmware 1.2.0");
     wrapper.vm.confirm("telemetry");
+    await flushPromises();
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog.querySelectorAll(".v-checkbox")).toHaveLength(2);
+    expect(dialog.textContent).toContain("Reinstall this version.");
+    expect(dialog.textContent).not.toContain("verified installed version");
     wrapper.vm.safetyConfirmed = true;
     await wrapper.vm.start();
     expect(window.cats.firmware.start).not.toHaveBeenCalled();
-    wrapper.vm.unknownConfirmed = true;
     expect(wrapper.vm.confirmed).toBe(false);
     wrapper.vm.reinstallConfirmed = true;
     await wrapper.vm.start();
@@ -281,9 +285,77 @@ describe("firmware updates", () => {
       assetId: 43,
       noUnsavedChanges: true,
       safetyConfirmed: true,
-      unknownVersionConfirmed: true,
+      unknownVersionConfirmed: false,
       reinstallConfirmed: true,
     });
+    wrapper.unmount();
+  });
+  it.each([
+    ["ground-station", null],
+    ["telemetry", ["1.2.0-bench2", "1.2.0-bench2"]],
+    ["telemetry", [null, null]],
+  ])(
+    "uses the same single safety check for %s with %j",
+    async (target, versions) => {
+      const state = snapshot();
+      state.devices.push({
+        id: "radios-1",
+        target: "telemetry",
+        label: "GS radio firmware destination (E:)",
+        versionSource: "file-unverified",
+        telemetryVersions: versions,
+      });
+      state.available.push({ id: 43, target: "telemetry", version: "1.2.0" });
+      window.cats.firmware.current.mockResolvedValue(state);
+      const wrapper = await render();
+      wrapper.vm.confirm(target);
+      await flushPromises();
+      const dialog = document.querySelector('[role="dialog"]');
+      const checks = dialog.querySelectorAll(".v-checkbox");
+      expect(checks).toHaveLength(1);
+      expect(checks[0].textContent).toContain(
+        "Tracking and recording have stopped, and all Ground Station drive files are closed.",
+      );
+      if (target === "telemetry") expect(dialog.textContent).toContain("(E:)");
+      const submit = dialog.querySelector(".v-card-actions button:last-child");
+      expect(submit.disabled).toBe(true);
+      checks[0].querySelector("input").click();
+      await flushPromises();
+      expect(submit.disabled).toBe(false);
+      submit.click();
+      await flushPromises();
+      expect(window.cats.firmware.start).toHaveBeenCalledWith(
+        expect.objectContaining({
+          safetyConfirmed: true,
+          unknownVersionConfirmed: false,
+        }),
+      );
+      wrapper.unmount();
+    },
+  );
+  it("keeps the explicit unknown-version confirmation for Vega", async () => {
+    const state = snapshot();
+    state.devices = [
+      {
+        id: "vega-1",
+        target: "vega",
+        label: "Vega (COM3)",
+        versionSource: "unknown",
+      },
+    ];
+    state.available = [{ id: 43, target: "vega", version: "3.0.2" }];
+    window.cats.firmware.current.mockResolvedValue(state);
+    const wrapper = await render();
+    wrapper.vm.confirm("vega");
+    await flushPromises();
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog.textContent).toContain(
+      "Continue without a verified installed version.",
+    );
+    wrapper.vm.safetyConfirmed = true;
+    expect(wrapper.vm.confirmed).toBe(false);
+    wrapper.vm.unknownConfirmed = true;
+    expect(wrapper.vm.confirmed).toBe(true);
     wrapper.unmount();
   });
   it.each([
@@ -342,7 +414,6 @@ describe("firmware updates", () => {
       wrapper.vm.confirm(target);
       expect(wrapper.vm.confirmed).toBe(false);
       wrapper.vm.safetyConfirmed = true;
-      wrapper.vm.unknownConfirmed = target === "telemetry";
       expect(wrapper.vm.sameVersion).toBe(false);
       expect(wrapper.vm.confirmed).toBe(true);
       await wrapper.vm.start();
@@ -352,7 +423,7 @@ describe("firmware updates", () => {
         noUnsavedChanges: true,
         safetyConfirmed: true,
         reinstallConfirmed: false,
-        unknownVersionConfirmed: target === "telemetry",
+        unknownVersionConfirmed: false,
       });
       wrapper.unmount();
     },
