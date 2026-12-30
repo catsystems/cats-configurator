@@ -413,6 +413,8 @@ export default {
       deep: true,
     },
     useImperialUnits(newValue) {
+      // The first configuration response populates both unit systems.
+      if (!this.data || !this.imperialData) return;
       if (!newValue) {
         this.data = convertImperialDataToMetric(this.imperialData);
       } else {

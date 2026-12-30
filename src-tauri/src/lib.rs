@@ -78,6 +78,9 @@ fn initialize_host(
 }
 
 fn is_allowed_external_url(parsed: &url::Url) -> bool {
+    if parsed.as_str() == "mailto:info@catsystems.io" {
+        return true;
+    }
     let safe_origin = parsed.scheme() == "https"
         && parsed.port().is_none()
         && parsed.username().is_empty()
@@ -179,7 +182,7 @@ fn app_open_external(app: tauri::AppHandle, url: String) -> Result<(), HostError
             "The external URL is not approved by Configurator.",
         ));
     }
-    open_external_url(&app, &url)
+    open_external_url(&app, parsed.as_str())
 }
 
 fn app_update_install_supported() -> bool {
@@ -1515,7 +1518,9 @@ mod tests {
             "https://catsystems.io/flights/analyze",
             "https://catsystems.io/manual#loc-21",
             "https://catsystems.io/contact",
+            "mailto:info@catsystems.io",
             "https://discord.gg/r7ErmSNvsy",
+            "https://github.com/catsystems",
             "https://github.com/catsystems/cats-configurator/issues",
             "https://git-scm.com/",
             "https://www.python.org/",
@@ -1542,6 +1547,9 @@ mod tests {
             "https://discord.gg/another-server",
             "https://discord.gg/r7ErmSNvsy?next=bad",
             "https://catsystems.io/contact?next=bad",
+            "mailto:other@catsystems.io",
+            "mailto:info@catsystems.io?bcc=other@example.com",
+            "mailto:info@catsystems.io,other@example.com",
             "https://www.python.org/downloads",
             "https://git-scm.com.evil.example/",
         ] {

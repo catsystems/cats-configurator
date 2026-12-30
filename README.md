@@ -11,7 +11,7 @@ flight computers and inspecting `.cfl` flight logs. It uses a Vue/Vuetify
 renderer and a Rust/Tauri host for serial communication, configuration,
 profiles, preflight, local files, and CATS Flights handoff.
 
-The current version is `2.1.0`. Configurator checks for updates at startup and
+The current version is `2.2.0`. Configurator checks for updates at startup and
 offers to install signed updates and restart. Click the app version in the
 footer to check again. Connected devices are disconnected before installation.
 Debian and Arch packages are updated with the system package manager. Windows
@@ -135,6 +135,12 @@ its Rust driver conflicts with Tauri 2.13's GTK bindings. These packages are
 only used for desktop tests. The npm overrides keep the test tools on patched
 versions of `css-what`, `glob`, and `minimatch`. Cheerio also uses the newer
 `encoding-sniffer` to avoid the deprecated `whatwg-encoding` package.
+
+WebdriverIO uses Cheerio to process shadow DOM in `getHTML()`. The desktop
+tests use patched versions of `parse5` and `domutils`. A small
+[compatibility module](tests/desktop/domutils-compat) restores the `isTag`
+export that Cheerio's selectors expect. Remove the module and the two
+overrides once Cheerio and its selectors support `domutils` 4 and `parse5` 8.
 
 CI checks both lockfiles before packaging. It blocks known Rust vulnerabilities
 and high or critical npm findings, including development dependencies bundled

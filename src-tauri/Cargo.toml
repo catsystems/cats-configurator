@@ -1,6 +1,6 @@
 [package]
 name = "cats-configurator"
-version = "2.1.0"
+version = "2.2.0"
 description = "Desktop configuration and flight-log analysis utility for CATS flight computers"
 authors = ["Control and Telemetry Systems GmbH"]
 edition = "2024"
@@ -41,7 +41,7 @@ tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls", "system-proxy"] }
 # The 1.x test driver uses gtk 0.18, which conflicts with Tauri 2.13's gtk 0.19.
-tauri-plugin-wdio-webdriver = { version = "=2.0.0-next.1", optional = true }
+tauri-plugin-wdio-webdriver = { version = "=2.0.0", optional = true }
 thiserror = "2"
 tokio = { version = "1", features = ["io-util", "macros", "rt-multi-thread", "sync", "time", "fs"] }
 tokio-serial = "5"

@@ -103,6 +103,7 @@ describe("offline manual", () => {
     expect(article.querySelector("h1").attributes).toHaveLength(0);
     expect(article.querySelector("[src],[style],[onclick]")).toBeNull();
     const link = article.querySelector('a[href="#"]');
+    expect(link.dataset.externalUrl).toBe("https://discord.gg/r7ErmSNvsy");
     link.click();
     expect(window.cats.app.openExternal).toHaveBeenCalledWith(
       "https://discord.gg/r7ErmSNvsy",

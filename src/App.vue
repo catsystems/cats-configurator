@@ -23,6 +23,7 @@
     />
     <Snackbar />
     <AppFooter />
+    <LinkPreview />
 
     <v-main ref="page" tabindex="-1" @click="rememberDialogOpener">
       <router-view />
@@ -38,6 +39,7 @@ import AppBar from "@/components/AppBar.vue";
 import NavPanel from "@/components/NavigationPanel.vue";
 import Snackbar from "@/components/Snackbar.vue";
 import AppFooter from "@/components/Footer.vue";
+import LinkPreview from "@/components/LinkPreview.vue";
 import UsbAccessDialog from "@/components/UsbAccessDialog.vue";
 
 export default {
@@ -47,6 +49,7 @@ export default {
     NavPanel,
     Snackbar,
     AppFooter,
+    LinkPreview,
     UsbAccessDialog,
   },
   setup() {

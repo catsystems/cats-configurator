@@ -33,6 +33,7 @@ function configureLink(link, href, anchors) {
   } else if (href?.startsWith("https://")) {
     // Never let the webview navigate. The host enforces the destination list.
     link.setAttribute("href", "#");
+    link.dataset.externalUrl = href;
     link.addEventListener("click", async (event) => {
       event.preventDefault();
       event.stopPropagation();
