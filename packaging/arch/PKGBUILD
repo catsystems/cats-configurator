@@ -24,6 +24,9 @@ build() {
   # Omarchy's OpenSSL 3 package supplies the same library ABI in /usr/lib.
   if [[ -f /usr/lib/openssl-3/pkgconfig/openssl.pc ]]; then
     export PKG_CONFIG_PATH="/usr/lib/openssl-3/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+    # libdbus-sys can put /usr/lib first even when pkg-config found OpenSSL 3.
+    # Give the linker the same priority as the header search.
+    export RUSTFLAGS="-Lnative=/usr/lib/openssl-3${RUSTFLAGS:+ $RUSTFLAGS}"
   fi
   npm ci --engine-strict --no-audit
   CARGO_TARGET_DIR="$_checkout/src-tauri/target" npm run build -- --no-bundle -- --locked
@@ -32,8 +35,10 @@ build() {
 check() {
   local libraries
   libraries=$(LC_ALL=C readelf -d "$_checkout/src-tauri/target/release/cats-configurator")
-  if [[ $libraries != *'[libssl.so.3]'* || $libraries != *'[libcrypto.so.3]'* ]]; then
+  if [[ $libraries != *'[libssl.so.3]'* || $libraries != *'[libcrypto.so.3]'* ||
+        $libraries == *'[libssl.so.4]'* || $libraries == *'[libcrypto.so.4]'* ]]; then
     printf 'The Arch package must link to OpenSSL 3 for Omarchy compatibility.\n' >&2
+    grep -E 'NEEDED.*\[lib(ssl|crypto)\.so' <<< "$libraries" >&2 || true
     return 1
   fi
   desktop-file-validate "$_checkout/packaging/arch/com.cats.cats-configurator.desktop"
