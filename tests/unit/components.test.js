@@ -337,6 +337,29 @@ describe("renderer state components", () => {
     }
   });
 
+  it("clears the preview when navigation removes a hovered link without pointerleave", async () => {
+    const wrapper = mount(
+      {
+        components: { LinkPreview },
+        props: { home: Boolean },
+        template:
+          '<main v-if="home"><a href="https://github.com/catsystems">GitHub</a></main><LinkPreview />',
+      },
+      { attachTo: document.body, props: { home: true } },
+    );
+    try {
+      await wrapper.get("a").trigger("pointerenter");
+      expect(wrapper.get(".link-preview").text()).toBe(
+        "https://github.com/catsystems",
+      );
+      await wrapper.setProps({ home: false });
+      await nextTick();
+      expect(wrapper.find(".link-preview").exists()).toBe(false);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it("opens community links through the host and reports browser errors", async () => {
     const openExternal = vi.fn().mockResolvedValue(undefined);
     window.cats.app = { openExternal };
@@ -490,6 +513,39 @@ describe("renderer state components", () => {
     expect(clearInterval).toHaveBeenCalledWith(42);
     expect(unsubscribe).toHaveBeenCalledTimes(2);
   });
+
+  it.each([true, false])(
+    "can set imperial units to %s before the first board response",
+    async (imperial) => {
+      window.cats = {
+        board: { getConfigs: vi.fn(), getInfo: vi.fn() },
+        serial: { onDisconnected: () => () => {} },
+      };
+      const store = useAppStore();
+      store.useImperialUnits = !imperial;
+      const wrapper = mount(Config, { global: { plugins: [pinia, vuetify] } });
+      try {
+        store.toggleUnitSystem();
+        await nextTick();
+        store.setConfig({
+          key: "main_altitude",
+          value: 200,
+          type: "NUMBER",
+          allowedRange: [10, 65535],
+        });
+        await nextTick();
+        const altitude = () =>
+          wrapper.get('input[type="number"]').element.value;
+        expect(altitude()).toBe(imperial ? "656" : "200");
+        store.toggleUnitSystem();
+        await nextTick();
+        expect(altitude()).toBe(imperial ? "200" : "656");
+        expect(store.changedTab).toBeNull();
+      } finally {
+        wrapper.unmount();
+      }
+    },
+  );
 
   it("renders reactive configuration data without cloning Pinia proxies", async () => {
     const unsubscribe = vi.fn();
