@@ -1,6 +1,6 @@
 ---
 name: cats-configurator-test
-description: Test CATS Configurator on Windows, Linux, or macOS with no board, a Vega, or a Ground Station. Use for desktop smoke tests, bench acceptance, firmware update checks, and the CATS Flights log handoff.
+description: Test CATS Configurator on Windows, Linux, or macOS with no board, a Vega, or a Ground Station. Use for desktop smoke tests, bench acceptance, firmware checks, sequential and skipped-release GS upgrades, and the CATS Flights log handoff.
 ---
 
 # CATS Configurator testing
@@ -22,6 +22,8 @@ For a full matrix, use one source revision on native hosts for all three operati
 With a native display, build the [test-only WebdriverIO app](references/desktop.md#native-webdriverio-suite) once per target architecture, then run `npm run test:desktop` for the no-board suite, `npm run test:desktop -- vega --port PORT --log FILE.cfl` for Vega, or `npm run test:desktop -- gs` for Ground Station. When both boards are connected, run both bench modes in sequence and add `--with-gs` to the Vega run. Run unplugged package checks separately when the requested evidence is for the shipped installer.
 
 A default hardware run includes the full Vega and Ground Station application firmware flow for the corresponding connected test board. Confirm the app's bench conditions before running it. The suite reinstalls the offered release when it matches the running version, waits for reboot and reconnect, and checks the version reported by the device. Use `--install-version VERSION` to pin a requested version, or `--dry-run` for a firmware confirmation-only run. Follow the bench references for receiver firmware staging and the live Flights browser check.
+
+For a GS upgrade matrix, sequential upgrades or skipped releases, use the [five-release GS procedure](references/ground-station.md#gs-upgrade-matrix). Preview the route before running it. It includes setup downgrades and ends on the newest published application in the plan. Keep receiver firmware unchanged.
 
 The Vega desktop suite always runs the [configuration persistence check](references/vega.md#configuration-persistence) on the designated test board.
 

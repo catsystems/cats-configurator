@@ -268,7 +268,7 @@ disappeared. With the finalization handling updated, an authorized reinstall of
 reported 1.2.0 afterward.
 
 On 2026-12-27, a Linux x86-64 bench test with a Saola 1R WROVER running
-TinyUF2 0.35.0 installed official GS 1.4.0 over 1.5.0. The revised Configurator
+TinyUF2 0.35.0 downgraded the GS to the official 1.4.0 release. Configurator
 then verified two reinstalls, including a retry after another process held
 the runtime DFU interface. The bootloader volume appeared about 1.5 seconds
 after USB enumeration. The normal GS drive took 5.2–7.4 seconds. Both radios
@@ -277,6 +277,15 @@ still reported 1.2.1. The names and contents of all 17 files other than
 CSV logs. A power cycle, controls check and fresh USB version read passed.
 The application validator also accepted official versions 1.3.0 through
 1.4.0 and rejected the pinned 0.35.0 TinyUF2 self-updater.
+
+On 2026-12-30, a physical Saola 1R on Linux passed the
+[five-release GS upgrade matrix](skills/cats-configurator-test/references/ground-station.md#gs-upgrade-matrix).
+All ten forward pairs from 1.3.0 through 1.4.0 and six setup downgrades
+completed without a manual restart or retry. On each run, the data volume
+unmounted before USB disconnect, TinyUF2 appeared, and the returning GS
+reported the selected version. The offline FAT check passed after each
+install. Both receiver versions and all 19 files other than `version.json`
+remained unchanged, including the configuration and nine logs.
 
 ## Validation and release readiness
 

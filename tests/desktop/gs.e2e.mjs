@@ -249,6 +249,19 @@ describe("Configurator desktop with the test Ground Station", () => {
       console.log("Found the selected Ground Station in TinyUF2 recovery");
     } else {
       checkApplicationMetadata(snapshot);
+      const volume = process.env.CATS_DESKTOP_TEST_GS_VOLUME;
+      if (volume) {
+        assert.equal(
+          deviceFor(snapshot, radios.target).label,
+          `GS radio firmware destination (${volume})`,
+          "The GS data drive differs from the selected test volume",
+        );
+        assert.equal(
+          deviceFor(snapshot, groundStation.target).version,
+          process.env.CATS_DESKTOP_TEST_GS_SOURCE,
+          "The GS is not on the expected starting version",
+        );
+      }
     }
     for (const { target } of [groundStation, radios]) {
       const version = snapshot.available.find(

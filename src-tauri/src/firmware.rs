@@ -1641,18 +1641,18 @@ mod tests {
     #[test]
     fn gs_only_reviews_a_downgrade_that_the_user_has_not_already_seen() {
         let manager = gs_manager();
-        for shown in [None, Some("1.3.0"), Some("1.4.0+local")] {
+        for shown in [None, Some("1.3.0"), Some("1.3.1+local")] {
             manager.begin().unwrap();
             manager.stage("preparing", "preparing", true);
-            manager.finish(review_new_gs_downgrade(shown, Some("1.5.0"), "1.4.0"));
+            manager.finish(review_new_gs_downgrade(shown, Some("1.3.2"), "1.3.1"));
             let state = manager.current();
             assert_eq!(state.stage, "review-needed");
             assert_eq!(state.review_device_id.as_deref(), Some("device"));
             assert!(!state.can_retry);
         }
-        review_new_gs_downgrade(Some("1.5.0"), Some("1.5.1"), "1.4.0").unwrap();
-        review_new_gs_downgrade(None, Some("1.4.0+local"), "1.4.0").unwrap();
-        review_new_gs_downgrade(None, Some("1.4.0-rc.1"), "1.4.0").unwrap();
+        review_new_gs_downgrade(Some("1.3.2"), Some("1.3.3"), "1.3.1").unwrap();
+        review_new_gs_downgrade(None, Some("1.3.1+local"), "1.3.1").unwrap();
+        review_new_gs_downgrade(None, Some("1.3.1-rc.1"), "1.3.1").unwrap();
     }
 
     #[test]

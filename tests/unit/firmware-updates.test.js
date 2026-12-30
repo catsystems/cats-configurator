@@ -229,7 +229,7 @@ describe("firmware updates", () => {
         connectedStation("COM5", "1.2.2", 1),
       );
       window.cats.firmware.check.mockResolvedValue(
-        connectedStation(replacement.path, "1.5.0", 2),
+        connectedStation(replacement.path, "1.4.0", 2),
       );
       const wrapper = await render();
       try {
@@ -285,7 +285,7 @@ describe("firmware updates", () => {
         releasesChecked: false,
         available: [],
       })
-      .mockResolvedValueOnce(connectedStation("COM9", "1.5.0", 4));
+      .mockResolvedValueOnce(connectedStation("COM9", "1.4.0", 4));
     const wrapper = await render();
     store.setSerialPorts([station("COM7", "two")]);
     await flushPromises();
@@ -308,7 +308,7 @@ describe("firmware updates", () => {
     store.setFirmwareSnapshot(previous);
     window.cats.firmware.current.mockResolvedValue(previous);
     window.cats.firmware.check.mockResolvedValue(
-      connectedStation("COM9", "1.5.0", 2),
+      connectedStation("COM9", "1.4.0", 2),
     );
     store.setSerialPorts([station("COM9", "new")]);
     store.setChangedTab("config");
@@ -658,7 +658,7 @@ describe("firmware updates", () => {
     wrapper.unmount();
   });
   it.each([
-    ["1.5.0", "1.4.0", true],
+    ["1.4.0", "1.3.3", true],
     ["1.10.0-dev", "1.9.0", true],
     ["1.4.0-rc.1", "1.4.0", false],
     ["1.4.0+local", "1.4.0", false],
@@ -702,7 +702,7 @@ describe("firmware updates", () => {
     await wrapper.vm.start();
     await flushPromises();
     const state = snapshot();
-    state.devices[0].version = "1.5.0";
+    state.devices[0].version = "1.4.0";
     useAppStore().setFirmwareSnapshot({
       ...state,
       stage: "review-needed",
